@@ -56,6 +56,7 @@ import { findActiveRep, stampRepCode } from '@/lib/reps';
 import { bookingAttribution, stampMarketingSource } from '@/lib/marketing-source';
 import { orderTwoDiscountFor } from '@/lib/order-two';
 import { recordBookingForMessages } from '@/lib/message-tests-store';
+import { alertNewBooking } from '@/lib/staff-alerts';
 
 const BookingSchema = z.object({
   customer: z.object({
@@ -957,6 +958,8 @@ export async function POST(request: Request) {
             // 7. Dispatch stage notification for 'booked' (sends SMS/WhatsApp and/or Resend email)
             // Sent after the response, kept alive until it finishes (PR-17)
             const origin = getAppBaseUrl();
+            // The owner hears of every booking at once (client 2026-12-01)
+            runAfterResponse(() => alertNewBooking(supabase, insertedOrder.id), 'owner booking alert');
             runAfterResponse(async () => {
               try {
                 await messagingService.dispatchStageNotification({

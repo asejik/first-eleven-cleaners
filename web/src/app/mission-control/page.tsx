@@ -23,6 +23,7 @@ import {
   ExpressGovernance,
   ZoneGovernance,
 } from '@/components/mission-control';
+import { StaffAlertsPanel } from '@/components/mission-control/StaffAlertsPanel';
 import styles from './page.module.css';
 import { PaymentWatchlists } from '@/components/mission-control/PaymentWatchlists';
 import { RoutineMembersPanel } from '@/components/mission-control/RoutineMembersPanel';
@@ -471,13 +472,16 @@ To send it out anyway, type the reason for the override (it is logged):`);
               )}
 
               {activeTab === 'dispatch' && (
-                <NotificationSimulator
-                  notifications={notifications}
-                  testEmailRecipient={testEmailRecipient}
-                  setTestEmailRecipient={setTestEmailRecipient}
-                  isSendingTestEmail={isSendingTestEmail}
-                  onSendTestEmail={handleSendTestEmail}
-                />
+                <div style={{ display: 'grid', gap: '20px' }}>
+                  <StaffAlertsPanel />
+                  <NotificationSimulator
+                    notifications={notifications}
+                    testEmailRecipient={testEmailRecipient}
+                    setTestEmailRecipient={setTestEmailRecipient}
+                    isSendingTestEmail={isSendingTestEmail}
+                    onSendTestEmail={handleSendTestEmail}
+                  />
+                </div>
               )}
 
               {activeTab === 'express' && (
