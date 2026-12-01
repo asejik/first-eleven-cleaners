@@ -94,6 +94,16 @@ async function textStaff(numbers: string[], body: string, source: string): Promi
   return sent;
 }
 
+/** One text to the owner, any hour. Never throws. */
+export async function textOwner(supabase: AdminClient, body: string): Promise<void> {
+  try {
+    const { ownerPhone } = await getStaffAlertSettings(supabase);
+    if (ownerPhone) await textStaff([ownerPhone], body, 'staff-alerts/owner');
+  } catch (err) {
+    reportError('staff-alerts/owner', err, { details: 'Owner text not sent' });
+  }
+}
+
 /** The owner's text for a new booking. Never throws: a booking must not fail over an alert. */
 export async function alertNewBooking(supabase: AdminClient, orderId: string, now: Date = new Date()): Promise<void> {
   if (isQuietHour(now)) return;

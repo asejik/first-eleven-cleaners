@@ -113,6 +113,7 @@ export async function GET(
             updated_at: dbOrder.updated_at,
             // Payment Hold: the link holder can pay the amount due (PR-04). No other money data.
             payment_hold: dbOrder.payment_status === 'failed',
+            total_approval: dbOrder.total_approval,
             ...(dbOrder.payment_status === 'failed' ? { amount_due: amountOwed(dbOrder) } : {}),
             // Card hold declined 2 days before pickup: the link holder can add a new card (Part A)
             ...(dbOrder.status === 'booked' && dbOrder.hold_status === 'declined'

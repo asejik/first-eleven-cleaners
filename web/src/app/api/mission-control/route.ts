@@ -65,6 +65,7 @@ const ORDER_COLUMNS = `
         notes,
         plant_ticket_number,
         plant_piece_count,
+        total_approval,
         match_ready_override_reason,
         rep_code,
         created_at,

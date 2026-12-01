@@ -69,6 +69,9 @@ export interface IntakePreview {
   estimate: number;
   /** Well above the estimate: a note or photo is needed and the customer is told first */
   over_estimate: boolean;
+  /** Above the card hold: saved, not charged, until the customer approves */
+  needs_approval: boolean;
+  hold_limit: number | null;
 }
 
 async function postIntake(body: IntakePayload & { preview?: boolean }) {

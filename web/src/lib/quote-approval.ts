@@ -34,6 +34,14 @@ export async function decideQuote(
     return { ok: false, status: 409, error: 'This quote has already been answered.' };
   }
 
+  // A quote charged while the order's total waits for an OK would be charged twice
+  if (decision === 'approve') {
+    const { data: held } = await supabase.from('orders').select('total_approval').eq('id', orderId).maybeSingle();
+    if (held?.total_approval === 'awaiting' || held?.total_approval === 'declined') {
+      return { ok: false, status: 409, error: 'Please answer your order total first, then this quote.' };
+    }
+  }
+
   const label = DRY_CLEAN_PRICES[item.garment_type]?.label || item.garment_type;
   const quoted = Number(item.quoted_unit_price) || 0;
   const amount = round2(quoted * item.quantity);

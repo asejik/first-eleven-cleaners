@@ -15,6 +15,7 @@ import { calculateOrderFinancials, ORDER_STATUSES, ROUTES, SUPPORT_PHONE, EXTEND
 import { PROGRESS_STAGES, progressIndex, formatDeliveryDate, isDeliveryLate, deliveredOnDate } from '@/lib/order-progress';
 import { CancelledOrderPanel } from '@/components/orders/CancelledOrderPanel';
 import { QuoteApprovalCard } from '@/components/orders/QuoteApprovalCard';
+import { TotalApprovalCard } from '@/components/orders/TotalApprovalCard';
 import { GoogleReviewCard } from '@/components/orders/GoogleReviewCard';
 import styles from './page.module.css';
 import { garmentLabel, isCharged, publicActor } from '@/lib/order-labels';
@@ -123,6 +124,7 @@ export default function OrderDetailPage() {
         </div>
 
         {/* Quotes waiting for the customer's OK (Parts B-D) */}
+        <TotalApprovalCard orderId={order.id} total={Number(order.total) || 0} status={order.total_approval} />
         <QuoteApprovalCard orderId={order.id} items={order.items || []} />
 
         {order.status === 'delivered' && <GoogleReviewCard />}

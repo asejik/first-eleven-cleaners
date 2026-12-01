@@ -21,7 +21,7 @@ const fake = {
       update: () => (writes.push(`update ${table}`), b),
       delete: () => (writes.push(`delete ${table}`), b),
       maybeSingle: async () => ({ data: table === 'orders' ? order : table === 'app_settings' && threshold ? { value: threshold } : null, error: null }),
-      then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+      then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: writes.includes('update orders') ? [{ id: 'o1' }] : [], error: null }).then(resolve),
     };
     return b;
   },
@@ -95,6 +95,7 @@ describe('over the estimate', () => {
 
   beforeEach(() => {
     order.total = 100;
+    order.hold_amount = 1000; // over the estimate, still within the hold
     threshold = { percent: 15 };
   });
 
@@ -154,5 +155,26 @@ describe('item list', () => {
     expect(first.hidden).toBeGreaterThan(0);
     expect(visibleItemKeys({}, 'gown', false).keys).toEqual(['evening_gown']);
     expect(visibleItemKeys({}, '', true).hidden).toBe(0);
+  });
+});
+
+describe('above the card hold', () => {
+  const items = [{ garment_type: 'shirt_blouse', quantity: 20 }];
+  beforeEach(() => {
+    order.total = 100;
+    order.hold_amount = 120;
+  });
+
+  it('needs a note or photo', async () => {
+    expect((await post({ dry_clean_items: items })).status).toBe(400);
+    expect(writes).toEqual([]);
+  });
+
+  it('saves the order, asks the customer and charges nothing', async () => {
+    const res = await post({ dry_clean_items: items, intake_notes: 'More shirts' });
+    expect(await res.json()).toMatchObject({ awaiting_approval: true, payment_status: 'authorized' });
+    expect(capture).not.toHaveBeenCalled();
+    expect(writes).toContain('update orders');
+    expect(dispatch).not.toHaveBeenCalled(); // the approval request goes after the response, not the "charging now" text
   });
 });

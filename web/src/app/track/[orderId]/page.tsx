@@ -14,6 +14,7 @@ import { CancelledOrderPanel } from '@/components/orders/CancelledOrderPanel';
 import { PayNowCard } from '@/components/orders/PayNowCard';
 import { TicketFeedbackCard } from '@/components/orders/TicketFeedbackCard';
 import { QuoteApprovalCard } from '@/components/orders/QuoteApprovalCard';
+import { TotalApprovalCard } from '@/components/orders/TotalApprovalCard';
 import { GoogleReviewCard } from '@/components/orders/GoogleReviewCard';
 import styles from './page.module.css';
 import { publicActor } from '@/lib/order-labels';
@@ -57,6 +58,7 @@ export default function PublicTrackingPage() {
           <PayNowCard orderId={order.id} amountDue={Number(order.amount_due ?? order.total) || 0} />
         )}
 
+        {order?.ticket && <TotalApprovalCard orderId={order.id} total={Number(order.ticket.total) || 0} status={order.total_approval} />}
         {order?.ticket && <QuoteApprovalCard orderId={order.id} items={order.ticket.items} />}
 
         {order?.card_needed && <PayNowCard orderId={order.id} amountDue={Number(order.hold_amount) || 0} mode="hold" />}

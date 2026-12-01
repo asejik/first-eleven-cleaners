@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS orders (
   match_ready_override_at TIMESTAMPTZ,
   plant_ticket_number VARCHAR(40), -- the plant's own ticket (20261014)
   plant_piece_count INTEGER CONSTRAINT orders_plant_piece_count_check CHECK (plant_piece_count >= 0), -- (20261202)
+  -- A total above the card hold waits for the customer's OK (20261203)
+  total_approval VARCHAR(10) CONSTRAINT orders_total_approval_check CHECK (total_approval IN ('awaiting', 'approved', 'declined')),
+  total_approval_requested_at TIMESTAMPTZ,
   order_two_discount NUMERIC(10, 2) NOT NULL DEFAULT 0, -- automatic $10 off order two (20261015)
   -- rep_code (FK to reps) is added after reps (20261014)
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
