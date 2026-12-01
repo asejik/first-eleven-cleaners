@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     <div style="background-color: #0B1F3A; padding: 28px 24px; text-align: center; border-bottom: 3px solid #C9A14A;">
       <h1 style="color: #ffffff; margin: 0; font-size: 22px; letter-spacing: 2px;">FIRST ELEVEN CLEANERS</h1>
       <p style="color: #C9A14A; margin: 6px 0 0; font-size: 13px; font-weight: bold; text-transform: uppercase;">
-        Dallas-Fort Worth Metroplex • FIFA 2026 Heritage Standard
+        Dallas-Fort Worth Metroplex
       </p>
     </div>
 

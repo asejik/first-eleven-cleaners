@@ -11,6 +11,9 @@ import { ROUTES } from '@/lib/constants';
 import { DriverStopCard } from '@/components/driver';
 import styles from './page.module.css';
 import { prepareImageForUpload } from '@/lib/image-upload';
+import { texasDate } from '@/lib/texas-time';
+import { todaysStops } from '@/lib/driver-today';
+import { deliveredOnDate, formatDeliveryDate } from '@/lib/order-progress';
 
 export default function DriverPage() {
   const [shift, setShift] = useState<string>('all');
@@ -35,12 +38,16 @@ export default function DriverPage() {
   // Expanded Zoom Photo Modal
   const [zoomPhotoUrl, setZoomPhotoUrl] = useState<string | null>(null);
 
-  const pickups = data?.pickups || [];
+  // Today by default (client 2026-12-01). Bags already in the van or waiting for delivery always show.
+  const [allDates, setAllDates] = useState(false);
+  const today = texasDate();
+  const toPickUp = todaysStops(data?.pickups || [], (o) => o.pickup_date, today, allDates);
+  const pickups = toPickUp.shown;
   const inVan = data?.picked_up_history || [];
-  const pickedUpCompleted = data?.picked_up_completed || [];
+  const pickedUpCompleted = todaysStops(data?.picked_up_completed || [], (o) => o.pickup_date, today, allDates).shown;
   const readyAtPlant = data?.ready_at_plant || [];
   const deliveries = data?.deliveries || [];
-  const delivered = data?.completed || [];
+  const delivered = todaysStops(data?.completed || [], deliveredOnDate, today, allDates).shown;
 
   const handlePhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -218,7 +225,7 @@ export default function DriverPage() {
               onClick={() => setViewFilter('pickups')}
             >
               <span>🧺 Order Pick Up</span>
-              <span className={styles.tabBadge}>{pickups.length + inVan.length}</span>
+              <span className={styles.tabBadge}>{pickups.length}</span>
             </button>
             <button
               type="button"
@@ -228,6 +235,17 @@ export default function DriverPage() {
               <span>🚚 Order Delivery</span>
               <span className={styles.tabBadge}>{readyAtPlant.length + deliveries.length}</span>
             </button>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: 'var(--space-3)', color: '#cbd5e1', fontSize: 'var(--text-sm)' }}>
+            <span>
+              {allDates ? 'Showing every date' : `Showing today, ${formatDeliveryDate(today)}`}
+              {!allDates && toPickUp.hidden > 0 &&
+                ` · ${toPickUp.hidden} pickup${toPickUp.hidden > 1 ? 's' : ''} on other dates${toPickUp.overdue > 0 ? ` (${toPickUp.overdue} overdue)` : ''}`}
+            </span>
+            <Button variant="outlineLight" size="sm" type="button" onClick={() => setAllDates((v) => !v)}>
+              {allDates ? 'Show today only' : 'Show all dates'}
+            </Button>
           </div>
 
           {isLoading ? (
@@ -280,7 +298,7 @@ export default function DriverPage() {
                       <div className={styles.emptyState}>
                         <span style={{ fontSize: 'var(--text-3xl)', display: 'block', marginBottom: '8px' }}>🧺</span>
                         <h3>No Pickups Remaining</h3>
-                        <p>All scheduled pickups for this shift have been collected.</p>
+                        <p>{allDates ? 'All scheduled pickups for this shift have been collected.' : 'No pickups left for today in this shift.'}</p>
                       </div>
                     ) : (
                       <div className={styles.stopsList}>

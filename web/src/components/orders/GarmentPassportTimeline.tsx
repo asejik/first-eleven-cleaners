@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Camera, ClipboardList, Hourglass, Images, Repeat, Scale, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { Camera, Hourglass, Images, Scale, Search, Sparkles } from 'lucide-react';
 import { Badge, Modal, Button, Icon } from '@/components/ui';
 import type { Order, GarmentPhoto } from '@/types';
 import { photoLabel } from '@/lib/match-ready';
 import styles from './GarmentPassportTimeline.module.css';
+import { publicActor } from '@/lib/order-labels';
 
 interface GarmentPassportTimelineProps {
   order: Order;
@@ -16,22 +17,23 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
   const [zoomPhoto, setZoomPhoto] = useState<{ url: string; title: string; notes?: string | null } | null>(null);
 
   const photos = order.photos || [];
-  const intakePhotos = photos.filter((p) => p.photo_type === 'intake' || p.photo_type === 'pickup_proof');
+  // Only what has happened (client 2026-12-01): the plant's intake photo, else the pickup photo
+  const intakePhoto = photos.find((p) => p.photo_type === 'intake');
+  const primaryIntake = intakePhoto || photos.find((p) => p.photo_type === 'pickup_proof');
+  const weighed = !['booked', 'picked_up', 'cancelled'].includes(order.status);
   // The Match-Ready return photo comes first (client 2026-10-14), then the delivery proof
   const returnPhotos = [...photos.filter((p) => p.photo_type === 'return'), ...photos.filter((p) => p.photo_type === 'delivery_proof')];
 
-  const primaryIntake = intakePhotos[0] || photos[0];
-  const primaryReturn = returnPhotos[0] || (photos.length > 1 ? photos[photos.length - 1] : null);
+  const primaryReturn = returnPhotos[0];
 
   return (
     <div className={styles.passportContainer}>
       {/* Header */}
       <div className={styles.headerRow}>
         <div>
-          <span className={styles.badgeTag}>Carvana-Standard Transparency</span>
           <h2 className={styles.title}><Icon icon={Camera} /> Garment Passport™ Visual Inspection</h2>
           <p className={styles.subtitle}>
-            &ldquo;You see what we see.&rdquo; High-resolution timestamped visual records from intake weighing to pristine return delivery.
+            &ldquo;You see what we see.&rdquo; High-resolution timestamped visual records from pickup to return delivery.
           </p>
         </div>
 
@@ -53,39 +55,17 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
         </div>
       </div>
 
-      {/* Metric Pills Bar */}
-      <div className={styles.metricsBar}>
-        <div className={styles.metricCard}>
-          <span className={styles.metricIcon}><Icon icon={ShieldCheck} size={22} /></span>
-          <div>
-            <span className={styles.metricLabel}>Inspection Integrity</span>
-            <p className={styles.metricValue}>100% Match-Ready</p>
+      {weighed && order.weight_lbs ? (
+        <div className={styles.metricsBar}>
+          <div className={styles.metricCard}>
+            <span className={styles.metricIcon}><Icon icon={Scale} size={22} /></span>
+            <div>
+              <span className={styles.metricLabel}>Digital Scale Verification</span>
+              <p className={styles.metricValue}>{order.weight_lbs} lbs Verified</p>
+            </div>
           </div>
         </div>
-
-        <div className={styles.metricCard}>
-          <span className={styles.metricIcon}><Icon icon={Repeat} size={22} /></span>
-          <div>
-            <span className={styles.metricLabel}>Garment Passport Cycle</span>
-            <p className={styles.metricValue}>Cycle #1 at First Eleven</p>
-          </div>
-        </div>
-
-        <div className={styles.metricCard}>
-          <span className={styles.metricIcon}><Icon icon={Scale} size={22} /></span>
-          <div>
-            <span className={styles.metricLabel}>Digital Scale Verification</span>
-            <p className={styles.metricValue}>{order.weight_lbs ? `${order.weight_lbs} lbs Verified` : 'Itemized Menu'}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Pre-Existing Flaw Protection Alert */}
-      {order.notes && (
-        <div className={styles.flawBanner}>
-          <strong><Icon icon={ClipboardList} /> Pre-Treatment &amp; Condition Log:</strong> {order.notes}
-        </div>
-      )}
+      ) : null}
 
       {/* Side-by-Side Comparison View */}
       {viewMode === 'comparison' ? (
@@ -93,8 +73,8 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
           {/* Left: Intake Inspection Record */}
           <div className={styles.comparisonCard}>
             <div className={`${styles.cardBanner} ${styles.intakeBanner}`}>
-              <span><Icon icon={Search} /> 1. Intake Digital Check</span>
-              <Badge variant="warning">Initial Intake</Badge>
+              <span><Icon icon={Search} /> {intakePhoto ? '1. Intake Digital Check' : '1. Pickup'}</span>
+              <Badge variant="warning">{intakePhoto ? 'Initial Intake' : 'At Pickup'}</Badge>
             </div>
 
             <div
@@ -103,7 +83,7 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
                 primaryIntake &&
                 setZoomPhoto({
                   url: primaryIntake.photo_url,
-                  title: 'Intake Digital Scale & Condition Record',
+                  title: photoLabel(primaryIntake.photo_type),
                   notes: primaryIntake.condition_notes,
                 })
               }
@@ -118,18 +98,18 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
                   className={styles.garmentImg}
                 />
               ) : (
-                <div style={{ color: '#94a3b8', fontSize: 'var(--text-xs)' }}>No intake photo recorded</div>
+                <div style={{ color: '#94a3b8', fontSize: 'var(--text-xs)' }}>No photo yet</div>
               )}
             </div>
 
             <div className={styles.captionBox}>
-              <span className={styles.captionTitle}>Condition Recorded at Central Scale</span>
+              <span className={styles.captionTitle}>{intakePhoto ? 'Condition Recorded at Central Scale' : 'Photo Taken at Pickup'}</span>
               <p className={styles.captionNote}>
-                {primaryIntake?.condition_notes || 'Photographed at intake and pre-treated according to fabric care labels.'}
+                {primaryIntake?.condition_notes || (primaryIntake ? 'Photo recorded.' : 'A photo appears here once it is taken.')}
               </p>
               {primaryIntake?.captured_at && (
                 <span className={styles.timestamp}>
-                  Captured {new Date(primaryIntake.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {primaryIntake.captured_by || 'our intake team'}
+                  Captured {new Date(primaryIntake.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {publicActor(primaryIntake.captured_by || 'our intake team')}
                 </span>
               )}
             </div>
@@ -138,8 +118,8 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
           {/* Right: Pristine Return / Delivery Record */}
           <div className={styles.comparisonCard}>
             <div className={`${styles.cardBanner} ${styles.returnBanner}`}>
-              <span><Icon icon={Sparkles} /> 2. Pressed & Delivered Return</span>
-              <Badge variant="delivered">Match-Ready Return</Badge>
+              <span><Icon icon={Sparkles} /> 2. Return &amp; Delivery</span>
+              {primaryReturn && <Badge variant="delivered">Match-Ready Return</Badge>}
             </div>
 
             <div
@@ -164,20 +144,20 @@ export function GarmentPassportTimeline({ order }: GarmentPassportTimelineProps)
                 />
               ) : (
                 <div style={{ color: '#94a3b8', fontSize: 'var(--text-xs)', textAlign: 'center', padding: '20px' }}>
-                  <span><Icon icon={Hourglass} /> In Professional Process</span>
+                  <span><Icon icon={Hourglass} /> No return photo yet</span>
                   <p style={{ margin: '4px 0 0', fontSize: '10px' }}>Final return photo will be logged upon porch drop-off.</p>
                 </div>
               )}
             </div>
 
             <div className={styles.captionBox}>
-              <span className={styles.captionTitle}>Quality Assurance & Doorstep Proof</span>
+              <span className={styles.captionTitle}>{primaryReturn ? 'Quality Assurance & Doorstep Proof' : 'Return'}</span>
               <p className={styles.captionNote}>
-                {primaryReturn?.condition_notes || (order.status === 'delivered' ? 'Delivered safely to customer doorstep.' : 'Garment is currently finishing master pressing in plant line.')}
+                {primaryReturn?.condition_notes || (order.status === 'delivered' ? 'Delivered.' : order.status === 'in_cleaning' ? 'Your order is being cleaned.' : 'The return photo appears here once it is taken.')}
               </p>
               {primaryReturn?.captured_at && (
                 <span className={styles.timestamp}>
-                  Logged {new Date(primaryReturn.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {primaryReturn.captured_by || 'our driver'}
+                  Logged {new Date(primaryReturn.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {publicActor(primaryReturn.captured_by || 'our driver')}
                 </span>
               )}
             </div>

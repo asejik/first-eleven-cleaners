@@ -16,6 +16,7 @@ import { TicketFeedbackCard } from '@/components/orders/TicketFeedbackCard';
 import { QuoteApprovalCard } from '@/components/orders/QuoteApprovalCard';
 import { GoogleReviewCard } from '@/components/orders/GoogleReviewCard';
 import styles from './page.module.css';
+import { publicActor } from '@/lib/order-labels';
 
 export default function PublicTrackingPage() {
   const routeParams = useParams();
@@ -138,9 +139,7 @@ export default function PublicTrackingPage() {
                             ? formatDeliveryDate(deliveredOnDate(order))
                             : formatDeliveryDate(order.delivery_date, order.delivery_window)}
                         </strong>
-                        {order.status === 'delivered'
-                          ? ' • 100% Match-Ready'
-                          : isDelayed
+                        {order.status !== 'delivered' && isDelayed
                           ? ' • Plant operations team is prioritizing drop-off'
                           : ''}
                       </p>
@@ -223,7 +222,7 @@ export default function PublicTrackingPage() {
                           <p className={styles.conditionText}>{photo.condition_notes}</p>
                         )}
                         <span className={styles.photoTimestamp}>
-                          Logged {new Date(photo.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {photo.captured_by || 'Staff'}
+                          Logged {new Date(photo.captured_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {publicActor(photo.captured_by || 'First Eleven team')}
                         </span>
                       </div>
                     </div>

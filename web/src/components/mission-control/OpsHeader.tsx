@@ -21,7 +21,7 @@ export function OpsHeader({ onRefresh }: OpsHeaderProps) {
         <div>
           <h1 className={styles.title}>Mission Control Ops</h1>
           <p className={styles.subtitle}>
-            Dallas Plant & Fleet Command • FIFA 2026 World Cup Heritage Standard
+            Dallas Plant & Fleet Command
           </p>
         </div>
       </div>

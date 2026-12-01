@@ -13,7 +13,7 @@ import {
   getAppBaseUrl,
 } from '@/lib/constants';
 import { captureOrderPayment, releaseOrderHold } from '@/lib/payment-capture';
-import { applyCreditToOrder } from '@/lib/referrals';
+import { applyCreditToOrder, previewCreditForOrder } from '@/lib/referrals';
 import { founderStatus, planDiscountFor } from '@/lib/founding';
 import { resolveAndUploadPhotoUrl, withSignedPhotoUrls } from '@/lib/storage';
 import { withStaffPreferences } from '@/lib/care-preferences';
@@ -50,6 +50,8 @@ const IntakeSchema = z.object({
     .max(20)
     .default([]),
   intake_notes: z.string().max(2000).default(''),
+  /** Work out the charge and return it: nothing is saved, charged or sent */
+  preview: z.boolean().default(false),
   // Alterations booked with the order (kept as booked): the confirmed price for "from" items
   alteration_lines: z
     .array(z.object({ item_id: z.guid(), confirmed_unit_price: z.number().positive().optional() }))
@@ -129,7 +131,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const { order_id, weight_lbs, dry_clean_items, photos, intake_notes, alteration_lines } = parsed.data;
+    const { order_id, weight_lbs, dry_clean_items, photos, intake_notes, alteration_lines, preview } = parsed.data;
 
     const supabase = createAdminClient();
 
@@ -182,6 +184,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: intakeCheck.error }, { status: order.status === 'booked' ? 400 : 409 });
     }
 
+    // A wash & fold order can't be finalized without a weight (client 2026-12-01)
+    if (order.order_type === 'wash_fold' && weight_lbs <= 0) {
+      return NextResponse.json({ error: "Weigh the wash & fold laundry first: the weight can't be 0 lbs." }, { status: 400 });
+    }
+
     // 2. Calculate Pricing
     // Wash & fold is billed only when laundry was actually weighed (15 lb minimum applies then).
     // A "Both" order that arrives with dry cleaning only is not charged for laundry (PR-03).
@@ -226,7 +233,8 @@ export async function POST(request: Request) {
     const intakeQuotes: Array<{ item: string; quantity: number; listed: number; quoted: number }> = [];
     for (const item of dry_clean_items) {
       const qty = item.quantity;
-      if (qty <= 0) continue;
+      // Laundry is billed by weight above, never again as an item
+      if (qty <= 0 || item.garment_type === 'wash_fold') continue;
       const priceMeta = DRY_CLEAN_PRICES[item.garment_type];
       const line = priceIntakeLine(item.garment_type, qty, item.quoted_unit_price, { allowApproval: true });
       if (!line.ok) {
@@ -347,6 +355,23 @@ export async function POST(request: Request) {
     });
     const finalTotal = financials.finalTotal;
 
+    if (preview) {
+      const chargeable = ['authorized', 'pending', 'failed'].includes(order.payment_status || 'pending');
+      const credit = chargeable && order.customer_id ? await previewCreditForOrder(supabase, order.customer_id, order.id, finalTotal) : 0;
+      return NextResponse.json({
+        preview: true,
+        subtotal,
+        express_surcharge: financials.expressSurcharge,
+        discount: financials.discountAmount,
+        delivery_fee: financials.extendedReachFee,
+        environmental_fee: financials.environmentalFee,
+        sales_tax: financials.salesTax,
+        total: finalTotal,
+        credit,
+        to_charge: Math.round((finalTotal - credit) * 100) / 100,
+      });
+    }
+
     // 3. Replace the cleaning lines with the weighed itemization; alteration lines (with their
     // fit instructions) are kept and updated in place
     await supabase.from('order_items').delete().eq('order_id', order.id).neq('service_type', 'alteration');
@@ -418,8 +443,8 @@ export async function POST(request: Request) {
     const intakeAuthor = auth.customer?.full_name ? `Central Intake (${auth.customer.full_name})` : 'Central Intake Station';
     const amountDue = capture?.amountDue ?? 0;
     const effectiveNotes = isPaymentFailed
-      ? `[PAYMENT NEEDED: $${amountDue.toFixed(2)} declined] ${intake_notes || order.notes || ''}`.trim()
-      : (intake_notes || order.notes);
+      ? `[PAYMENT NEEDED: $${amountDue.toFixed(2)} declined] ${order.notes || ''}`.trim()
+      : order.notes; // intake notes never replace the customer's instructions
 
     const { data: updatedRows, error: updateErr } = await supabase
       .from('orders')
@@ -482,6 +507,9 @@ export async function POST(request: Request) {
         : `Intake Complete: ${weight_lbs} lbs, ${orderItemsToInsert.filter((i) => i.service_type === 'dry_clean').length} dry clean lines itemized. Subtotal: $${subtotal.toFixed(2)}. Ready for master eco-cleaning.`,
       triggered_by: intakeAuthor,
     });
+    if (intake_notes.trim()) {
+      await supabase.from('order_events').insert({ order_id: order.id, status: 'weighed_itemized', note: `Intake condition notes: ${intake_notes.trim()}`, triggered_by: intakeAuthor });
+    }
 
     // 8. Dispatch Notification
     const wasAlreadyAdvanced = order.status === 'in_cleaning' || order.status === 'match_ready_check' || order.status === 'out_for_delivery' || order.status === 'delivered';

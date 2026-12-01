@@ -9,6 +9,7 @@ import { Button, Badge, Loader, Modal, Icon } from '@/components/ui';
 import { useUIStore } from '@/stores/ui-store';
 import { ROUTES, SUPPORT_PHONE } from '@/lib/constants';
 import styles from './page.module.css';
+import { garmentLabel } from '@/lib/order-labels';
 
 interface StoredCard {
   id: string;
@@ -351,7 +352,7 @@ export default function BillingPage() {
                   )}
                   {selectedReceipt.items.map((item, idx) => (
                     <div key={idx} className={styles.receiptItemRow}>
-                      <span>{item.quantity}x {item.garment_type}</span>
+                      <span>{item.quantity}x {garmentLabel(item.garment_type)}</span>
                       <strong>${Number(item.subtotal).toFixed(2)}</strong>
                     </div>
                   ))}

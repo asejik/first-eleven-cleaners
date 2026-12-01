@@ -43,39 +43,63 @@ export function useIntakeQueue() {
 
 }
 
+export interface IntakePayload {
+  order_id: string;
+  weight_lbs: number;
+  dry_clean_items: Array<{ garment_type: string; quantity: number; notes?: string; quoted_unit_price?: number }>;
+  alteration_lines?: Array<{ item_id: string; confirmed_unit_price?: number }>;
+  photos: Array<{ photo_url: string; condition_notes?: string }>;
+  advance_to_cleaning?: boolean;
+  intake_notes?: string;
+}
+
+/** The server's own working of the charge (fee, tax, discounts, credit); nothing is saved. */
+export interface IntakePreview {
+  subtotal: number;
+  express_surcharge: number;
+  discount: number;
+  delivery_fee: number;
+  environmental_fee: number;
+  sales_tax: number;
+  total: number;
+  credit: number;
+  to_charge: number;
+}
+
+async function postIntake(body: IntakePayload & { preview?: boolean }) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const supabase = createClient();
+    const { data } = await supabase.auth.getSession();
+    if (data?.session?.access_token) {
+      headers['Authorization'] = `Bearer ${data.session.access_token}`;
+    }
+  } catch (e) {
+    console.warn('Could not retrieve session token for intake submit:', e);
+  }
+
+  const res = await fetch('/api/intake', { method: 'POST', headers, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to finalize intake');
+  return data;
+}
+
+export function useIntakePreview(payload: IntakePayload, enabled: boolean) {
+  return useQuery<IntakePreview>({
+    queryKey: ['intake_preview', payload.order_id, payload.weight_lbs, payload.dry_clean_items, payload.alteration_lines],
+    queryFn: () => postIntake({ ...payload, photos: [], preview: true }),
+    enabled,
+    retry: false,
+    staleTime: 10 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useSubmitIntake() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (payload: {
-      order_id: string;
-      weight_lbs: number;
-      dry_clean_items: Array<{ garment_type: string; quantity: number; notes?: string; quoted_unit_price?: number }>;
-      alteration_lines?: Array<{ item_id: string; confirmed_unit_price?: number }>;
-      photos: Array<{ photo_url: string; condition_notes?: string }>;
-      advance_to_cleaning?: boolean;
-      intake_notes?: string;
-    }) => {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      try {
-        const supabase = createClient();
-        const { data } = await supabase.auth.getSession();
-        if (data?.session?.access_token) {
-          headers['Authorization'] = `Bearer ${data.session.access_token}`;
-        }
-      } catch (e) {
-        console.warn('Could not retrieve session token for intake submit:', e);
-      }
-
-      const res = await fetch('/api/intake', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to finalize intake');
-      return data;
-    },
+    mutationFn: (payload: IntakePayload) => postIntake(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['intake_queue'] });
       queryClient.invalidateQueries({ queryKey: ['orders'] });

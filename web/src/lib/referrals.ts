@@ -141,15 +141,24 @@ export async function rewardReferralForDeliveredOrder(supabase: AdminClient, ord
   return true;
 }
 
+async function creditUsedOnOrder(supabase: AdminClient, orderId: string): Promise<number | null> {
+  const { data: used } = await supabase.from('customer_credits').select('amount').eq('order_id', orderId).eq('reason', 'used').maybeSingle();
+  return used ? Math.abs(Number(used.amount)) : null;
+}
+
+/** What applyCreditToOrder would take off, without recording anything (intake preview). */
+export async function previewCreditForOrder(supabase: AdminClient, customerId: string, orderId: string, total: number): Promise<number> {
+  return (await creditUsedOnOrder(supabase, orderId)) ?? Math.min(await creditBalance(supabase, customerId), Math.max(0, total));
+}
+
 /**
  * Uses the customer's credit on an order being charged at intake: returns how much to take
  * off. Recorded once per order (a unique index guards a second use).
  */
 export async function applyCreditToOrder(supabase: AdminClient, customerId: string, orderId: string, total: number): Promise<number> {
-  const { data: used } = await supabase.from('customer_credits').select('amount').eq('order_id', orderId).eq('reason', 'used').maybeSingle();
-  if (used) return Math.abs(Number(used.amount));
-  const balance = await creditBalance(supabase, customerId);
-  const apply = Math.min(balance, Math.max(0, total));
+  const used = await creditUsedOnOrder(supabase, orderId);
+  if (used !== null) return used;
+  const apply = Math.min(await creditBalance(supabase, customerId), Math.max(0, total));
   if (apply <= 0) return 0;
   const { error } = await supabase.from('customer_credits').insert({
     customer_id: customerId,

@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui';
 import type { Order } from '@/types';
 import styles from './DeliveredArchive.module.css';
 import { texasDate } from '@/lib/texas-time';
+import { garmentLabel, orderTypeLabel } from '@/lib/order-labels';
 
 interface DeliveredArchiveProps {
   orders: Order[];
@@ -251,7 +252,7 @@ export function DeliveredArchive({ orders, onBackToPipeline }: DeliveredArchiveP
                       <div className={styles.orderNumber}>#{orderNum}</div>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
                         <Badge variant="delivered">
-                          {o.order_type.toUpperCase()}
+                          {orderTypeLabel(o.order_type)}
                         </Badge>
                         {o.express_tier === 'express_24hr' && (
                           <Badge variant="gold">
@@ -424,7 +425,7 @@ export function DeliveredArchive({ orders, onBackToPipeline }: DeliveredArchiveP
                       }}
                     >
                       <span>
-                        {item.quantity}x {item.garment_type} ({item.service_type})
+                        {item.quantity}x {garmentLabel(item.garment_type)} ({orderTypeLabel(item.service_type)})
                       </span>
                       <span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>
                         ${Number(item.subtotal || 0).toFixed(2)}

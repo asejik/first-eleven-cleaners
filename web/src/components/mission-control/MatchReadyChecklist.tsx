@@ -105,13 +105,20 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
   const atPlant = order.status === 'in_cleaning';
   const inCheck = order.status === 'match_ready_check';
   const intakeExempt = summary.exempt;
+  // At intake only items 1-5 are on this screen, so only those are listed as still to do
+  const missing = phase === 'intake' ? summary.missing.filter((n) => shown.some((i) => i.item === n)) : summary.missing;
+  const status = summary.ready
+    ? 'Ready to go out'
+    : phase === 'intake'
+      ? missing.length ? `To do: ${missing.join(', ')}` : 'Items 1-5 done'
+      : [missing.length ? `To do: ${missing.join(', ')}` : '', summary.returnPhoto ? '' : 'return photo'].filter(Boolean).join('; ');
 
   return (
     <div style={box}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
         <strong style={{ color: '#ffffff', fontSize: '15px' }}>🛡️ Match-Ready Check {phase === 'intake' ? '(items 1-5)' : '(items 1-10)'}</strong>
         <span style={small}>
-          {summary.ready ? 'Ready to go out' : `${summary.missing.length ? `To do: ${summary.missing.join(', ')}` : ''}${!summary.returnPhoto && phase === 'return' ? `${summary.missing.length ? '; ' : ''}return photo` : ''}`}
+          {status}
         </span>
       </div>
 

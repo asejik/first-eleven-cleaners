@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { ROUTES } from '@/lib/constants';
 import { IntakeTicketWorkspace, MatchReadyChecklist } from '@/components/mission-control';
 import styles from './page.module.css';
+import { orderTypeLabel } from '@/lib/order-labels';
 
 export default function CentralIntakePage() {
   const { user } = useAuth();
@@ -192,7 +193,7 @@ export default function CentralIntakePage() {
                           </div>
                           <span className={styles.queueCustomer}>{order.customer?.full_name || 'Customer'}</span>
                           <span className={styles.queueMeta}>
-                            {order.order_type.toUpperCase()} • {order.weight_lbs ? `${order.weight_lbs} lbs` : '—'} • {order.status.replace('_', ' ')}
+                            {orderTypeLabel(order.order_type)} • {order.weight_lbs ? `${order.weight_lbs} lbs` : '—'} • {order.status.replace('_', ' ')}
                           </span>
                         </button>
                       );
