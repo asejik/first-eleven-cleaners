@@ -55,11 +55,14 @@ beforeEach(() => {
   nextOrder = { id: 'o1', order_number: 'F11-1', pickup_date: '2026-11-04', hold_payment_id: null, hold_status: 'scheduled' };
   stillBooked = true;
   releaseOrderHold.mockClear();
+  // The webhook reads the real clock: pin it so the Nov 4 pickup stays upcoming
+  vi.useFakeTimers({ toFake: ['Date'], now });
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://abc.supabase.co';
   delete process.env.TWILIO_AUTH_TOKEN;
 });
 afterEach(() => {
   process.env = { ...originalEnv };
+  vi.useRealTimers();
 });
 
 function inbound(body: string) {
