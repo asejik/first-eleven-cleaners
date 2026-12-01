@@ -219,7 +219,7 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
   const preview = useIntakePreview({ ...payload, photos: [] }, !isAlreadyFinalized && !needsWeight && !quotesInvalid);
   const charge = preview.data;
   // Well above the estimate: a note or photo first (the server enforces it too)
-  const needsReason = Boolean(charge?.over_estimate) && !intakeNotes.trim() && photos.length === 0;
+  const needsReason = Boolean(charge?.over_estimate || charge?.needs_approval) && !intakeNotes.trim() && photos.length === 0;
   const canFinalize = !isAlreadyFinalized && !needsWeight && !quotesInvalid && !needsReason && Boolean(charge);
   const countBlocked = needsWeight || quotesInvalid;
   const errors = [
@@ -241,7 +241,13 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
 
       onIntakeCompleted(res.status);
 
-      if (res.payment_status === 'failed' || res.payment_failed) {
+      if (res.awaiting_approval) {
+        addToast({
+          type: 'warning',
+          title: "Waiting for the customer's OK",
+          message: `Order #${order.order_number || order.id.slice(0, 8)}: $${Number(res.total).toFixed(2)} is above the card hold. Nothing charged; they've been asked. Cleaning can go ahead.`,
+        });
+      } else if (res.payment_status === 'failed' || res.payment_failed) {
         addToast({
           type: 'warning',
           title: '⚠️ Payment Needed',
@@ -621,7 +627,13 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
             </span>
           )}
         </div>
-          {charge?.over_estimate && (
+          {charge?.needs_approval && (
+            <div role="alert" style={{ border: '1px solid #f59e0b', borderRadius: 'var(--radius-lg)', padding: '12px', color: '#fde68a', display: 'grid', gap: '8px' }}>
+              <strong>Above the ${Number(charge.hold_limit || 0).toFixed(2)} card hold. Add a note here, or a photo under Checks. Nothing is charged until the customer approves.</strong>
+              {notesField}
+            </div>
+          )}
+          {charge?.over_estimate && !charge.needs_approval && (
             <div role="alert" style={{ border: '1px solid #f59e0b', borderRadius: 'var(--radius-lg)', padding: '12px', color: '#fde68a', display: 'grid', gap: '8px' }}>
               <strong>Well above the ${charge.estimate.toFixed(2)} estimate. Add a note here, or a photo under Checks. The customer is texted before the card is charged.</strong>
               {notesField}
@@ -633,7 +645,7 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
       {step === 3 && (
         <div className={styles.finalizeBar}>
           <div className={styles.totalsCol}>
-            <span style={{ fontSize: 'var(--text-xs)', color: '#94a3b8' }}>{isAlreadyFinalized ? 'ORDER TOTAL:' : 'WILL BE CHARGED:'}</span>
+            <span style={{ fontSize: 'var(--text-xs)', color: '#94a3b8' }}>{isAlreadyFinalized ? 'ORDER TOTAL:' : charge?.needs_approval ? 'TO BE APPROVED:' : 'WILL BE CHARGED:'}</span>
             <span className={styles.subtotalText}>
               {isAlreadyFinalized ? `$${Number(order.total || 0).toFixed(2)}` : charge ? `$${charge.to_charge.toFixed(2)}` : preview.isFetching ? 'Calculating…' : '—'}
             </span>
@@ -648,7 +660,9 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
           >
             {isAlreadyFinalized
               ? '✓ Intake Completed & Payment Settled'
-              : '⚡ Finalize Intake & Charge Card on File'}
+              : charge?.needs_approval
+                ? 'Finalize & Ask Customer to Approve'
+                : '⚡ Finalize Intake & Charge Card on File'}
           </Button>
         </div>
       )}

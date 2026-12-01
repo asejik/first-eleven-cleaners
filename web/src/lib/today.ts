@@ -26,6 +26,8 @@ export function todayView(orders: readonly Order[], claims: readonly Claim[], no
   const flag = (order: Order, reason: string) => actions.push({ key: `${order.id}:${reason}`, reason, order });
   for (const o of live) {
     if (o.payment_status === 'failed') flag(o, 'Payment needed');
+    if (o.total_approval === 'awaiting') flag(o, "Waiting for the customer's OK on the total");
+    if (o.total_approval === 'declined') flag(o, 'Total declined: call the customer');
     if (o.status === 'booked' && o.hold_status === 'declined') flag(o, 'Card hold declined');
     if (o.status === 'booked' && o.pickup_date < today) flag(o, 'Pickup overdue');
     if (o.status === 'picked_up') flag(o, 'Waiting for intake');

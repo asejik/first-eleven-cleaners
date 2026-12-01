@@ -29,6 +29,7 @@ import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
 import { recordRepConversion } from '@/lib/rep-payouts';
 import { getIntakeThreshold, isOverEstimate } from '@/lib/intake-threshold';
+import { chargeLimit, needsApproval } from '@/lib/total-approval';
 
 
 const IntakeSchema = z.object({
@@ -377,6 +378,10 @@ export async function POST(request: Request) {
     const estimate = Number(order.total) || 0;
     const overEstimate = order.status === 'picked_up' && isOverEstimate(estimate, finalTotal, await getIntakeThreshold(supabase));
 
+    // Above the card hold, nothing is charged until the customer says yes (client 2026-12-01)
+    const holdLimit = chargeLimit(order);
+    const awaitingApproval = needsApproval(finalTotal, holdLimit) && ['authorized', 'pending', 'failed'].includes(order.payment_status || 'pending');
+
     if (preview) {
       const chargeable = ['authorized', 'pending', 'failed'].includes(order.payment_status || 'pending');
       const credit = chargeable && order.customer_id ? await previewCreditForOrder(supabase, order.customer_id, order.id, finalTotal) : 0;
@@ -384,6 +389,8 @@ export async function POST(request: Request) {
         preview: true,
         estimate,
         over_estimate: overEstimate,
+        needs_approval: awaitingApproval,
+        hold_limit: holdLimit,
         subtotal,
         express_surcharge: financials.expressSurcharge,
         discount: financials.discountAmount,
@@ -396,10 +403,11 @@ export async function POST(request: Request) {
       });
     }
 
-    if (overEstimate) {
-      if (!intake_notes.trim() && photos.length === 0) {
-        return NextResponse.json({ error: `This is well above the $${estimate.toFixed(2)} estimate: add a note or a photo first.` }, { status: 400 });
-      }
+    if ((overEstimate || awaitingApproval) && !intake_notes.trim() && photos.length === 0) {
+      return NextResponse.json({ error: `This is well above the ${awaitingApproval ? 'card hold' : `$${estimate.toFixed(2)} estimate`}: add a note or a photo first.` }, { status: 400 });
+    }
+    // Above the hold, the approval request (after saving) is the customer's message instead
+    if (overEstimate && !awaitingApproval) {
       // Sent and awaited before anything is saved or charged
       const who = (Array.isArray(order.customer) ? order.customer[0] : order.customer) as { full_name?: string; phone?: string; email?: string } | null;
       const number = order.order_number || order.id.slice(0, 8);
@@ -479,7 +487,7 @@ export async function POST(request: Request) {
     // Account credit (referral rewards, Make It Right; client 2026-10-10) comes off what the
     // card is charged; the order total stays the full price
     let creditApplied = 0;
-    if (finalTotal > 0 && (paymentStatus === 'authorized' || paymentStatus === 'pending' || paymentStatus === 'failed')) {
+    if (!awaitingApproval && finalTotal > 0 && (paymentStatus === 'authorized' || paymentStatus === 'pending' || paymentStatus === 'failed')) {
       creditApplied = order.customer_id ? await applyCreditToOrder(supabase, order.customer_id, order.id, finalTotal, intakeAuthor) : 0;
       const toCharge = Math.round((finalTotal - creditApplied) * 100) / 100;
       if (toCharge <= 0) {
@@ -519,6 +527,8 @@ export async function POST(request: Request) {
         total: finalTotal,
         credit_applied: creditApplied,
         status: 'weighed_itemized',
+        total_approval: awaitingApproval ? 'awaiting' : null,
+        total_approval_requested_at: awaitingApproval ? new Date().toISOString() : null,
         payment_status: paymentStatus,
         payment_id: paymentId,
         amount_due: amountDue,
@@ -581,6 +591,15 @@ export async function POST(request: Request) {
       await supabase.from('order_events').insert({ order_id: order.id, status: 'weighed_itemized', note: `Intake condition notes: ${intake_notes.trim()}`, triggered_by: intakeAuthor });
     }
 
+    if (awaitingApproval) {
+      await supabase.from('order_events').insert({
+        order_id: order.id,
+        status: 'total_approval',
+        note: `Total $${finalTotal.toFixed(2)} is above the $${(holdLimit ?? 0).toFixed(2)} card hold: waiting for the customer's OK. Nothing charged.`,
+        triggered_by: intakeAuthor,
+      });
+    }
+
     // 8. Dispatch Notification
     const wasAlreadyAdvanced = order.status === 'in_cleaning' || order.status === 'match_ready_check' || order.status === 'out_for_delivery' || order.status === 'delivered';
 
@@ -591,9 +610,12 @@ export async function POST(request: Request) {
       const primaryPhotoUrl = savedPhotoUrls[0];
 
       // Payment Needed (Part A): Eleven asks for a new card; cleaning goes on, delivery waits
-      const customAlertText = isPaymentFailed
-        ? `⚠️ Eleven at First Eleven Cleaners: Order #${order.order_number || order.id.slice(0, 8)} is weighed & itemized ($${finalTotal.toFixed(2)}), but your card was declined for $${amountDue.toFixed(2)}. We're cleaning your order now; we'll deliver it as soon as it's paid. Add a new card securely here: ${origin}/track/${order.id}`
+      const approvalText = awaitingApproval
+        ? `First Eleven Cleaners: After counting order #${order.order_number || order.id.slice(0, 8)}, the total is $${finalTotal.toFixed(2)}, above the $${(holdLimit ?? 0).toFixed(2)} held on your card.${intake_notes.trim() ? ` Note: ${intake_notes.trim().slice(0, 200)}` : ' See the intake photo at the link.'} We haven't charged you. Approve or decline here: ${origin}/track/${order.id}`
         : undefined;
+      const customAlertText = approvalText ?? (isPaymentFailed
+        ? `⚠️ Eleven at First Eleven Cleaners: Order #${order.order_number || order.id.slice(0, 8)} is weighed & itemized ($${finalTotal.toFixed(2)}), but your card was declined for $${amountDue.toFixed(2)}. We're cleaning your order now; we'll deliver it as soon as it's paid. Add a new card securely here: ${origin}/track/${order.id}`
+        : undefined);
 
       const payload: MessagePayload = {
         orderId: order.id,
@@ -614,7 +636,7 @@ export async function POST(request: Request) {
         photoUrl: primaryPhotoUrl,
         trackingUrl: `${origin}/track/${order.id}`,
         customMessage: customAlertText,
-        ...(isPaymentFailed ? { customTitle: '💳 Payment Needed' } : {}),
+        ...(isPaymentFailed ? { customTitle: '💳 Payment Needed' } : awaitingApproval ? { customTitle: 'Your OK is needed' } : {}),
       };
 
       runAfterResponse(() => messagingService.dispatchStageNotification(payload), 'intake notification');
@@ -640,6 +662,7 @@ export async function POST(request: Request) {
       status: 'weighed_itemized',
       payment_status: paymentStatus,
       payment_failed: isPaymentFailed,
+      awaiting_approval: awaitingApproval,
       ...(auth.customer?.role === 'admin' ? { payment_id: paymentId } : {}),
       subtotal,
       total: finalTotal,

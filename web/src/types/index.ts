@@ -162,6 +162,7 @@ export interface Order {
   /** The plant's own ticket number (client 2026-10-14) */
   plant_ticket_number?: string | null;
   plant_piece_count?: number | null;
+  total_approval?: 'awaiting' | 'approved' | 'declined' | null;
   match_ready_override_reason?: string | null;
 }
 
