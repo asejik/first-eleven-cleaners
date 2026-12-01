@@ -7,6 +7,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { Button, Loader } from '@/components/ui';
 import { TodayHome } from '@/components/mission-control/TodayHome';
 import { IntakeThresholdPanel } from '@/components/mission-control/IntakeThresholdPanel';
+import { PlantAddressPanel } from '@/components/mission-control/PlantAddressPanel';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useUIStore } from '@/stores/ui-store';
 import { ORDER_STATUS_MAP, ROUTES, type OrderStatusKey } from '@/lib/constants';
@@ -50,7 +51,7 @@ const STAGES: OrderStatusKey[] = [
 export default function MissionControlPage() {
   // Today is the owner's home; rules and message tests sit under Settings (client 2026-12-01)
   const [activeTab, setActiveTab] = useState<'today' | 'pipeline' | 'financials' | 'roster' | 'claims' | 'dispatch' | 'routine' | 'order_two' | 'settings'>('today');
-  const [settingsView, setSettingsView] = useState<'express' | 'zones' | 'messages' | 'intake'>('express');
+  const [settingsView, setSettingsView] = useState<'express' | 'zones' | 'messages' | 'intake' | 'route'>('express');
   const [pipelineSubView, setPipelineSubView] = useState<'board' | 'archive'>('board');
   const { data, isLoading, refetch } = useMissionControl();
   const advanceStage = useAdvanceOrderStage();
@@ -364,6 +365,7 @@ To send it out anyway, type the reason for the override (it is logged):`);
                       ['zones', '🗺️ Zone Minimums'],
                       ['messages', '🧪 Message Tests'],
                       ['intake', '⚖️ Intake Limit'],
+                      ['route', '🏭 Driver Route'],
                     ] as const).map(([id, label]) => (
                       <Button key={id} variant={settingsView === id ? 'primary' : 'outlineLight'} size="sm" aria-pressed={settingsView === id} onClick={() => setSettingsView(id)}>
                         {label}
@@ -380,6 +382,7 @@ To send it out anyway, type the reason for the override (it is logged):`);
                   {/* A/B message tests (client 2026-10-14) */}
                   {settingsView === 'messages' && <MessageTestsPanel />}
                   {settingsView === 'intake' && <IntakeThresholdPanel />}
+                  {settingsView === 'route' && <PlantAddressPanel />}
                 </div>
               )}
 
