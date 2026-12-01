@@ -11,6 +11,7 @@ export interface DriverStopCardProps {
   type: 'to_pickup' | 'in_van' | 'picked_up' | 'ready_at_plant' | 'to_deliver' | 'delivered';
   onActionClick?: (order: { id: string; number: string; type: 'pickup' | 'delivery' | 'no_show' }) => void;
   onLoadForDelivery?: (orderId: string, orderNumber: string) => void;
+  onArrived?: (orderId: string, orderNumber: string) => void;
   onZoomPhoto?: (url: string) => void;
   isActionPending?: boolean;
 }
@@ -52,6 +53,7 @@ export function DriverStopCard({
   type,
   onActionClick,
   onLoadForDelivery,
+  onArrived,
   onZoomPhoto,
   isActionPending = false,
 }: DriverStopCardProps) {
@@ -61,6 +63,20 @@ export function DriverStopCard({
   const mapsUrl = address
     ? `https://maps.google.com/?q=${encodeURIComponent(`${address.street}, ${address.city}, ${address.state} ${address.zip}`)}`
     : '#';
+
+  // "I've arrived" texts the customer, once per stop (client 2026-12-01)
+  const arrived = order.events?.some((e) => e.status === order.status && e.note?.startsWith('Driver arrived'));
+  const arrivedButton = (
+    <button
+      type="button"
+      className={styles.navBtn}
+      style={{ width: '100%', marginBottom: 'var(--space-2)' }}
+      disabled={arrived || isActionPending}
+      onClick={() => onArrived?.(order.id, orderNum)}
+    >
+      {arrived ? '✓ Customer told you arrived' : "I've arrived"}
+    </button>
+  );
 
   if (type === 'to_pickup') {
     return (
@@ -104,6 +120,7 @@ export function DriverStopCard({
           </a>
         </div>
 
+        {arrivedButton}
         <button
           type="button"
           className={`${styles.primaryActionBtn} ${styles.pickupBtn}`}
@@ -125,7 +142,7 @@ export function DriverStopCard({
   }
 
   if (type === 'in_van') {
-    const pickupPhoto = order.photos?.find((p) => p.photo_type === 'pickup_proof') || order.photos?.[0];
+    const pickupPhotos = (order.photos || []).filter((p) => p.photo_type === 'pickup_proof');
     return (
       <div className={styles.stopCard}>
         <div className={styles.stopHead}>
@@ -136,16 +153,17 @@ export function DriverStopCard({
           <Badge variant="picked_up">In Van En Route</Badge>
         </div>
 
-        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
-          {pickupPhoto && (
+        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
+          {pickupPhotos.map((photo) => (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={pickupPhoto.photo_url}
+              key={photo.id}
+              src={photo.photo_url}
               alt="Pickup Verification"
               className={styles.proofThumb}
-              onClick={() => onZoomPhoto?.(pickupPhoto.photo_url)}
+              onClick={() => onZoomPhoto?.(photo.photo_url)}
             />
-          )}
+          ))}
           <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>
             <div>📍 {address?.street}, {address?.city}</div>
             <div style={{ color: '#10b981', marginTop: '2px' }}>
@@ -288,6 +306,7 @@ export function DriverStopCard({
           </a>
         </div>
 
+        {arrivedButton}
         <button
           type="button"
           className={`${styles.primaryActionBtn} ${styles.pickupBtn}`}

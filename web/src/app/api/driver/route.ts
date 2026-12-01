@@ -119,6 +119,11 @@ async function moveOrderStatus(
 
 export const dynamic = 'force-dynamic';
 
+/** Start of the timeline note "I've arrived" writes; one per stage, so one text per stop. */
+const ARRIVED_NOTE = 'Driver arrived';
+/** Pickup photos beyond the first (client 2026-12-01: "more than one photo at pickup") */
+const MAX_EXTRA_PICKUP_PHOTOS = 5;
+
 export async function GET(request: Request) {
   const auth = await verifyApiAuth(['driver', 'admin'], request);
   if (auth.errorResponse) return auth.errorResponse;
@@ -355,6 +360,10 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { action, order_id, photo_url, notes = '', sealed } = body;
+    const extraPhotos: unknown = body.extra_photo_urls ?? [];
+    if (!Array.isArray(extraPhotos) || extraPhotos.length > MAX_EXTRA_PICKUP_PHOTOS || !extraPhotos.every((u) => typeof u === 'string' && u.trim())) {
+      return NextResponse.json({ error: `Add up to ${MAX_EXTRA_PICKUP_PHOTOS + 1} pickup photos.` }, { status: 400 });
+    }
 
     if (!action || !order_id) {
       return NextResponse.json({ error: 'action and order_id are required' }, { status: 400 });
@@ -406,7 +415,7 @@ export async function POST(request: Request) {
         total,
         customer:customers!customer_id(id, full_name, phone, email),
         photos:garment_photos(id, photo_type, captured_by),
-        events:order_events(id, status, triggered_by)
+        events:order_events(id, status, triggered_by, note)
       `);
 
     const { data: order, error: orderErr } = isUUID
@@ -445,6 +454,40 @@ export async function POST(request: Request) {
       photoUrl: photo_url || undefined,
       trackingUrl,
     };
+
+    // "I've arrived" (client 2026-12-01): texts the customer, once per pickup or delivery stop
+    if (action === 'arrived') {
+      if (order.status !== 'booked' && order.status !== 'out_for_delivery') {
+        return NextResponse.json({ error: 'This order is not a stop on your route right now.' }, { status: 409 });
+      }
+      if (order.status === 'out_for_delivery' && isDriverRole) {
+        const claim = vanClaim(order, { isAdminRole, driverCustomerId, matchesDriver });
+        if (!claim.mine) {
+          return NextResponse.json({ error: 'Load this order into your van first.' }, { status: 403 });
+        }
+      }
+      const events = (order.events || []) as Array<{ status?: string; note?: string | null }>;
+      if (events.some((e) => e.status === order.status && e.note?.startsWith(ARRIVED_NOTE))) {
+        return NextResponse.json({ error: 'The customer has already been told you arrived.' }, { status: 409 });
+      }
+      const isPickup = order.status === 'booked';
+      const { error: eventErr } = await supabase.from('order_events').insert({
+        order_id: order.id,
+        status: order.status,
+        note: `${ARRIVED_NOTE} for the ${isPickup ? 'pickup' : 'delivery'}.`,
+        triggered_by: driverLabel,
+      });
+      if (eventErr) return apiError('api/driver', eventErr, 500);
+      const notice: MessagePayload = {
+        ...basePayload,
+        stage: order.status,
+        photoUrl: undefined,
+        customTitle: '🚐 Your driver has arrived',
+        customMessage: `First Eleven Cleaners: Your driver has arrived ${isPickup ? 'to pick up' : 'to deliver'} your order #${basePayload.orderNumber}. Track it here: ${trackingUrl}`,
+      };
+      runAfterResponse(() => messagingService.dispatchStageNotification(notice), 'driver arrived notification');
+      return NextResponse.json({ success: true });
+    }
 
     // No-show (client 2026-10-10): the driver marks "bag not out" with a photo. The pickup is
     // cancelled and the failed-service fee charged automatically, under the same waiver rule
@@ -514,6 +557,11 @@ export async function POST(request: Request) {
         );
       }
 
+      const morePhotos = await Promise.all((extraPhotos as string[]).map((u) => resolveAndUploadPhotoUrl(u, order.id, 'pickup_proof')));
+      if (morePhotos.some((u) => !u)) {
+        return NextResponse.json({ error: 'One of the photos could not be saved. Please retake it and try again.' }, { status: 502 });
+      }
+
       // 2. Update order to picked_up
       const pickupBlocked = await moveOrderStatus(supabase, order.id, 'booked', 'picked_up');
       if (pickupBlocked) return pickupBlocked;
@@ -527,13 +575,15 @@ export async function POST(request: Request) {
       });
 
       // 3. Record the proof photo
-      await supabase.from('garment_photos').insert({
-        order_id: order.id,
-        photo_type: 'pickup_proof',
-        photo_url: resolvedPhotoUrl,
-        condition_notes: notes || 'Contactless pickup verification',
-        captured_by: driverLabel,
-      });
+      await supabase.from('garment_photos').insert(
+        [resolvedPhotoUrl, ...(morePhotos as string[])].map((url) => ({
+          order_id: order.id,
+          photo_type: 'pickup_proof',
+          photo_url: url,
+          condition_notes: notes || 'Contactless pickup verification',
+          captured_by: driverLabel,
+        }))
+      );
 
       // 4. Dispatch SMS/WhatsApp
       basePayload.stage = 'picked_up';

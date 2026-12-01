@@ -28,8 +28,8 @@ export default function DriverPage() {
   // Photo modal state
   const [selectedOrder, setSelectedOrder] = useState<{ id: string; number: string; type: 'pickup' | 'delivery' | 'no_show' } | null>(null);
   const [photoNote, setPhotoNote] = useState('');
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  // A pickup may have several photos (client 2026-12-01); the other stops keep one
+  const [photos, setPhotos] = useState<Array<{ file: File; preview: string }>>([]);
   // Match-Ready item 11 at the door (client 2026-10-14)
   const [sealed, setSealed] = useState(false);
   const isDelivery = selectedOrder?.type !== 'pickup' && selectedOrder?.type !== 'no_show';
@@ -51,22 +51,32 @@ export default function DriverPage() {
   const deliveries = data?.deliveries || [];
   const delivered = todaysStops(data?.completed || [], deliveredOnDate, today, allDates).shown;
 
+  const maxPhotos = selectedOrder?.type === 'pickup' ? 6 : 1;
+
   const handlePhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // so the camera can be used again
     if (file) {
-      setPhotoFile(file);
       const reader = new FileReader();
       reader.onloadend = () => {
-        setPhotoPreview(reader.result as string);
+        const preview = reader.result as string;
+        setPhotos((prev) => (maxPhotos === 1 ? [{ file, preview }] : [...prev, { file, preview }].slice(0, maxPhotos)));
       };
       reader.readAsDataURL(file);
     }
   };
 
+  const closePhotoModal = () => {
+    setSelectedOrder(null);
+    setPhotoNote('');
+    setPhotos([]);
+    setSealed(false);
+  };
+
   const handleExecuteAction = async () => {
     if (!selectedOrder) return;
 
-    if (!photoPreview) {
+    if (photos.length === 0) {
       addToast({
         type: 'error',
         title: 'Photo Required',
@@ -78,25 +88,25 @@ export default function DriverPage() {
     try {
       // Resize the photo in the browser, then upload it; the stop is confirmed with the
       // stored link only. Never send the raw photo inside the request (PR-06).
-      if (!photoFile) throw new Error('Please take the proof photo again.');
-      let finalPhotoUrl: string;
+      const finalPhotoUrls: string[] = [];
       setIsUploading(true);
       try {
-        const uploadFile = await prepareImageForUpload(photoFile);
-        const formData = new FormData();
-        formData.append('file', uploadFile);
-        formData.append('order_id', selectedOrder.id);
-        formData.append('photo_type', selectedOrder.type === 'pickup' ? 'pickup_proof' : selectedOrder.type === 'no_show' ? 'no_show_proof' : 'delivery_proof');
+        for (const { file } of photos) {
+          const formData = new FormData();
+          formData.append('file', await prepareImageForUpload(file));
+          formData.append('order_id', selectedOrder.id);
+          formData.append('photo_type', selectedOrder.type === 'pickup' ? 'pickup_proof' : selectedOrder.type === 'no_show' ? 'no_show_proof' : 'delivery_proof');
 
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        const uploadData = await uploadRes.json().catch(() => ({}));
-        if (!uploadRes.ok || !uploadData.url) {
-          throw new Error(uploadData.error || 'The photo could not be uploaded. Check your signal and try again.');
+          const uploadRes = await fetch('/api/upload', {
+            method: 'POST',
+            body: formData,
+          });
+          const uploadData = await uploadRes.json().catch(() => ({}));
+          if (!uploadRes.ok || !uploadData.url) {
+            throw new Error(uploadData.error || 'The photo could not be uploaded. Check your signal and try again.');
+          }
+          finalPhotoUrls.push(uploadData.url);
         }
-        finalPhotoUrl = uploadData.url;
       } finally {
         setIsUploading(false);
       }
@@ -105,7 +115,8 @@ export default function DriverPage() {
       await driverAction.mutateAsync({
         action: actionType,
         order_id: selectedOrder.id,
-        photo_url: finalPhotoUrl,
+        photo_url: finalPhotoUrls[0],
+        ...(finalPhotoUrls.length > 1 ? { extra_photo_urls: finalPhotoUrls.slice(1) } : {}),
         ...(actionType === 'delivery_complete' ? { sealed } : {}),
         notes:
           photoNote ||
@@ -121,17 +132,22 @@ export default function DriverPage() {
             : `Order #${selectedOrder.number} status updated and customer SMS/WhatsApp dispatched.`,
       });
 
-      setSelectedOrder(null);
-      setPhotoNote('');
-      setPhotoPreview(null);
-      setPhotoFile(null);
-      setSealed(false);
+      closePhotoModal();
     } catch (err: unknown) {
       addToast({
         type: 'error',
         title: 'Action Failed',
         message: (err as Error).message,
       });
+    }
+  };
+
+  const handleArrived = async (orderId: string, orderNumber: string) => {
+    try {
+      await driverAction.mutateAsync({ action: 'arrived', order_id: orderId });
+      addToast({ type: 'success', title: 'Customer told', message: `Order #${orderNumber}: your arrival message is on its way.` });
+    } catch (err: unknown) {
+      addToast({ type: 'error', title: 'Not sent', message: (err as Error).message });
     }
   };
 
@@ -310,6 +326,8 @@ export default function DriverPage() {
                             order={order}
                             stopIndex={idx}
                             type="to_pickup"
+                            onArrived={handleArrived}
+                            isActionPending={driverAction.isPending}
                             onActionClick={setSelectedOrder}
                           />
                         ))}
@@ -474,6 +492,8 @@ export default function DriverPage() {
                                   order={order}
                                   stopIndex={idx}
                                   type="to_deliver"
+                                  onArrived={handleArrived}
+                                  isActionPending={driverAction.isPending}
                                   onActionClick={setSelectedOrder}
                                 />
                               ))}
@@ -512,7 +532,7 @@ export default function DriverPage() {
           {/* Photo Proof Confirmation Modal */}
           <Modal
             isOpen={Boolean(selectedOrder)}
-            onClose={() => { setSelectedOrder(null); setSealed(false); }}
+            onClose={closePhotoModal}
             title={selectedOrder?.type === 'pickup' ? '📸 Verify Contactless Pickup' : selectedOrder?.type === 'no_show' ? '🚫 Bag Not Out' : '✅ Verify Drop-Off Proof'}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -537,11 +557,23 @@ export default function DriverPage() {
                 />
               </div>
 
-              {photoPreview && (
-                <div style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', maxHeight: '200px', border: '1px solid var(--color-gray-300)', background: '#0f172a', display: 'flex', justifyContent: 'center' }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={photoPreview} alt="Captured proof" style={{ maxWidth: '100%', maxHeight: '200px', objectFit: 'contain' }} />
+              {photos.length > 0 && (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {photos.map((p, i) => (
+                    <div key={p.preview.slice(-24) + i} style={{ display: 'grid', gap: '4px', justifyItems: 'center' }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.preview} alt={`Captured proof ${i + 1}`} style={{ width: maxPhotos === 1 ? '100%' : '96px', maxHeight: maxPhotos === 1 ? '200px' : '96px', objectFit: 'cover', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-gray-300)' }} />
+                      <Button variant="ghost" size="sm" type="button" onClick={() => setPhotos((prev) => prev.filter((_, n) => n !== i))}>
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
                 </div>
+              )}
+              {selectedOrder?.type === 'pickup' && (
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-navy)', margin: 0 }}>
+                  {photos.length === 0 ? 'You can take up to 6 photos.' : photos.length < maxPhotos ? `${photos.length} added. Use the button above to add another.` : '6 photos added.'}
+                </p>
               )}
 
               <div>
@@ -570,21 +602,21 @@ export default function DriverPage() {
                 </label>
               )}
 
-              {!photoPreview && (
+              {photos.length === 0 && (
                 <div style={{ padding: '8px 12px', background: '#fef2f2', border: '1px solid #f87171', borderRadius: 'var(--radius-md)', color: '#b91c1c', fontSize: 'var(--text-xs)', fontWeight: 'bold' }}>
                   📸 A photo snapshot is strictly required to verify this stop before you can confirm.
                 </div>
               )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
-                <Button variant="ghost" onClick={() => { setSelectedOrder(null); setSealed(false); }}>
+                <Button variant="ghost" onClick={closePhotoModal}>
                   Cancel
                 </Button>
                 <Button
                   variant="primary"
                   onClick={handleExecuteAction}
                   isLoading={driverAction.isPending || isUploading}
-                  disabled={driverAction.isPending || isUploading || !photoPreview || (isDelivery && !sealed)}
+                  disabled={driverAction.isPending || isUploading || photos.length === 0 || (isDelivery && !sealed)}
                 >
                   {isUploading ? 'Uploading & Securing...' : (selectedOrder?.type === 'pickup' ? 'Confirm Pickup & Send SMS' : selectedOrder?.type === 'no_show' ? 'Record No-Show & Tell Customer' : 'Complete Delivery & Send SMS')}
                 </Button>

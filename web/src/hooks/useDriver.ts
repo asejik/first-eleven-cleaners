@@ -60,7 +60,9 @@ export function useDriverAction() {
 
   return useMutation({
     mutationFn: async (payload: {
-      action: 'pickup_complete' | 'load_for_delivery' | 'out_for_delivery' | 'delivery_complete' | 'no_show';
+      action: 'pickup_complete' | 'load_for_delivery' | 'out_for_delivery' | 'delivery_complete' | 'no_show' | 'arrived';
+      /** Pickup: photos beyond the first */
+      extra_photo_urls?: string[];
       order_id: string;
       photo_url?: string;
       notes?: string;
