@@ -17,6 +17,7 @@ interface Rep {
   kind: 'field' | 'driver';
   active: boolean;
   customers: number;
+  login_email: string | null;
 }
 
 const cell = { padding: '6px 8px', borderTop: '1px solid #1e293b', fontSize: '13px', color: '#e2e8f0', textAlign: 'left' } as const;
@@ -61,7 +62,7 @@ export function RepsPanel() {
     <Card variant="bordered" padding="lg" style={{ background: '#0d1527', borderColor: '#1e293b' }}>
       <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff', margin: '0 0 4px' }}>🪪 Field reps</h3>
       <p style={{ fontSize: '12px', color: '#94a3b8', margin: '0 0 12px' }}>
-        Codes are TERRITORY-WAVE-REP, for example 1D-W1-JM. Customers enter one at signup or booking, or a rep&apos;s card links to /book?rep=CODE. A customer keeps the first code they used.
+        Codes are TERRITORY-WAVE-REP, for example 1D-W1-JM. Customers enter one at signup or booking, or a rep&apos;s card links to /book?rep=CODE. A customer keeps the first code they used. To let a rep see their own page, add them under Staff, then type their login email beside the code.
       </p>
       <form
         style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}
@@ -109,6 +110,23 @@ export function RepsPanel() {
                   </select>
                 </td>
                 <td style={cell}>{r.customers} customer{r.customers === 1 ? '' : 's'}</td>
+                <td style={cell}>
+                  <input
+                    key={r.login_email || ''}
+                    type="email"
+                    aria-label={`${r.code} login email`}
+                    placeholder="Login email"
+                    defaultValue={r.login_email || ''}
+                    disabled={busy === `login:${r.code}`}
+                    onBlur={(e) => {
+                      const email = e.target.value.trim().toLowerCase();
+                      if (email !== (r.login_email || '').toLowerCase()) {
+                        post({ action: 'set_login', code: r.code, email }, `login:${r.code}`, email ? `${r.code} linked to ${email}` : `${r.code} unlinked`);
+                      }
+                    }}
+                    style={{ ...input, width: '180px' }}
+                  />
+                </td>
                 <td style={cell}>
                   <Button
                     variant="outlineLight"

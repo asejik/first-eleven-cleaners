@@ -70,3 +70,12 @@ describe('wash & fold weight', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 });
+
+describe('who sees what at intake', () => {
+  it('gives a driver no payment identifiers and no old history', async () => {
+    const code = (await import('node:fs')).readFileSync('src/app/api/intake/route.ts', 'utf8');
+    expect(code).toContain('customer:customers!customer_id(id, full_name, preferences:');
+    expect(code).toContain('return isAdmin ? row : withoutPaymentIds(row);');
+    expect(code).toContain('filter((o) => isAdmin || Date.parse(o.updated_at) >= Date.parse(todayStart))');
+  });
+});

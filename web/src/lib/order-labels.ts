@@ -19,7 +19,14 @@ export function publicActor(label: string): string {
   if (/^Driver\b/i.test(label)) return 'First Eleven driver';
   if (/^(Central|Plant) Intake\b/i.test(label)) return 'First Eleven intake team';
   if (/^Mission Control\b/i.test(label)) return 'First Eleven team';
+  if (/^Square Web Payments\b/i.test(label)) return 'Card payment';
   return label;
+}
+
+/** Who took a photo, as a customer sees it: some are saved as a bare staff name. */
+export function publicPhotographer(label: string): string {
+  const shown = publicActor(label);
+  return shown !== label || /^(Customer|First Eleven)\b/.test(label) ? shown : 'First Eleven team';
 }
 
 /** True once the card has actually been charged. */

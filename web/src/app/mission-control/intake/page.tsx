@@ -30,7 +30,7 @@ export default function CentralIntakePage() {
   const selectedOrder = displayList.find((o) => o.id === selectedOrderId) || displayList[0] || null;
 
   return (
-    <AuthGuard allowedRoles={['admin', 'intake_staff']}>
+    <AuthGuard allowedRoles={['admin', 'intake_staff', 'driver']}>
       <div className={styles.page}>
         <div className={styles.container}>
           {/* Header */}

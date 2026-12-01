@@ -61,6 +61,11 @@ const IntakeSchema = z.object({
 
 export const dynamic = 'force-dynamic';
 
+const PAYMENT_ID_FIELDS = ['payment_id', 'hold_payment_id', 'square_customer_id', 'square_card_id'];
+function withoutPaymentIds<T extends object>(order: T): T {
+  return Object.fromEntries(Object.entries(order).filter(([key]) => !PAYMENT_ID_FIELDS.includes(key))) as T;
+}
+
 export async function GET(request: Request) {
   try {
     // Verify intake specialist or admin authorization
@@ -73,7 +78,7 @@ export async function GET(request: Request) {
     // bags, the 50 most recently inspected orders, and today's inspection count.
     const intakeSelect = `
         *,
-        customer:customers!customer_id(*, preferences:customer_preferences(starch_level, fold_vs_hang, detergent_sensitivity)),
+        customer:customers!customer_id(id, full_name, preferences:customer_preferences(starch_level, fold_vs_hang, detergent_sensitivity)),
         address:addresses(*),
         items:order_items(*),
         photos:garment_photos(*)
@@ -107,10 +112,17 @@ export async function GET(request: Request) {
     }
 
     // Starch, fold/hang and detergent from the customer's Preferences (P05 AR-03)
-    const queue = (queueRes.data || []).map((o) => withStaffPreferences(o, 'intake'));
-    const intakeHistory = (historyRes.data || []).map((o) => withStaffPreferences(o, 'intake'));
+    // Only the owner gets Square identifiers; everyone else sees only today's finished
+    // intakes, so the history is never a customer list (client 2026-12-01)
+    const isAdmin = auth.customer?.role === 'admin';
+    const forStation = <T extends Parameters<typeof withStaffPreferences>[0] & object>(o: T) => {
+      const row = withStaffPreferences(o, 'intake');
+      return isAdmin ? row : withoutPaymentIds(row);
+    };
+    const queue = (queueRes.data || []).map(forStation);
+    const intakeHistory = (historyRes.data || []).filter((o) => isAdmin || Date.parse(o.updated_at) >= Date.parse(todayStart)).map(forStation);
     const todayIntakeCount = todayRes.count ?? 0;
-    const matchReady = (matchReadyRes.data || []).map((o) => withStaffPreferences(o, 'intake'));
+    const matchReady = (matchReadyRes.data || []).map(forStation);
 
     return NextResponse.json(await withSignedPhotoUrls({ queue, intakeHistory, todayIntakeCount, matchReady }));
   } catch (err) {
@@ -382,6 +394,9 @@ export async function POST(request: Request) {
       await supabase.from('order_items').update(update.values).eq('id', update.id).eq('order_id', order.id);
     }
 
+    // Everything saved below carries this person's name (client 2026-12-01)
+    const intakeAuthor = auth.customer?.full_name ? `Central Intake (${auth.customer.full_name})` : 'Central Intake Station';
+
     // 4. Insert Garment Photos (Resolving base64 to Supabase Storage CDN)
     let unsavedPhotoCount = 0;
     let savedPhotoUrls: string[] = [];
@@ -395,7 +410,7 @@ export async function POST(request: Request) {
             photo_type: 'intake',
             photo_url: resolvedUrl,
             condition_notes: p.condition_notes || intake_notes || 'Intake Passport Verification',
-            captured_by: 'Plant Intake Specialist',
+            captured_by: intakeAuthor,
           };
         })
       );
@@ -418,7 +433,7 @@ export async function POST(request: Request) {
     // card is charged; the order total stays the full price
     let creditApplied = 0;
     if (finalTotal > 0 && (paymentStatus === 'authorized' || paymentStatus === 'pending' || paymentStatus === 'failed')) {
-      creditApplied = order.customer_id ? await applyCreditToOrder(supabase, order.customer_id, order.id, finalTotal) : 0;
+      creditApplied = order.customer_id ? await applyCreditToOrder(supabase, order.customer_id, order.id, finalTotal, intakeAuthor) : 0;
       const toCharge = Math.round((finalTotal - creditApplied) * 100) / 100;
       if (toCharge <= 0) {
         await releaseOrderHold(supabase, order, 'paid in full with account credit');
@@ -433,14 +448,13 @@ export async function POST(request: Request) {
         order_id: order.id,
         status: capture.paymentStatus === 'charged' ? 'charged' : 'payment_failed',
         note: creditApplied > 0 && toCharge > 0 ? `$${creditApplied.toFixed(2)} of account credit used. ${capture.note}` : capture.note,
-        triggered_by: 'Square Web Payments (Intake Auto-Charge)',
+        triggered_by: `Square Web Payments (Intake Auto-Charge, ${auth.customer?.full_name || 'Intake'})`,
       });
     }
 
     const isPaymentFailed = paymentStatus === 'failed';
 
     // 6. Update Order Record with weighed & itemized data + payment status
-    const intakeAuthor = auth.customer?.full_name ? `Central Intake (${auth.customer.full_name})` : 'Central Intake Station';
     const amountDue = capture?.amountDue ?? 0;
     const effectiveNotes = isPaymentFailed
       ? `[PAYMENT NEEDED: $${amountDue.toFixed(2)} declined] ${order.notes || ''}`.trim()
@@ -494,6 +508,15 @@ export async function POST(request: Request) {
         ip: getClientIp(request),
       });
     }
+
+    await recordAdminAction(supabase, {
+      actor: auth.customer,
+      action: 'order.intake_finalize',
+      targetType: 'order',
+      targetId: order.id,
+      details: { order_number: order.order_number, total: finalTotal, payment_status: paymentStatus },
+      ip: getClientIp(request),
+    });
 
     // Charged: a rep-coded customer's first order is now a verified first order (client 2026-10-14)
     if (paymentStatus === 'charged') await recordRepConversion(supabase, order.id);
@@ -570,7 +593,7 @@ export async function POST(request: Request) {
       status: 'weighed_itemized',
       payment_status: paymentStatus,
       payment_failed: isPaymentFailed,
-      payment_id: paymentId,
+      ...(auth.customer?.role === 'admin' ? { payment_id: paymentId } : {}),
       subtotal,
       total: finalTotal,
       quotes_awaiting_approval: quotesForApproval.length,

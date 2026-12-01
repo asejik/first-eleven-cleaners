@@ -39,11 +39,13 @@ describe('Staff pages are checked on the server', () => {
 
   it('roles per page', () => {
     expect(staffPageRoles('/mission-control')).toEqual(['admin']);
-    expect(staffPageRoles('/mission-control/intake')).toEqual(['admin', 'intake_staff']);
+    expect(staffPageRoles('/mission-control/intake')).toEqual(['admin', 'intake_staff', 'driver']);
     expect(staffPageRoles('/staff/driver')).toEqual(['admin', 'driver']);
     expect(staffPageRoles('/admin')).toEqual(['admin']);
     expect(staffPageRoles('/driver')).toEqual(['admin', 'driver']);
     expect(staffPageRoles('/mission-controlx')).toBeNull();
+    expect(staffPageRoles('/rep')).toEqual(['admin', 'rep', 'driver']);
+    expect(staffPageRoles('/review')).toBeNull();
     expect(staffPageRoles('/pricing')).toBeNull();
   });
 
@@ -67,7 +69,14 @@ describe('Staff pages are checked on the server', () => {
     state.role = 'driver';
     expect(await visit('/staff/driver')).toBe('allowed');
     expect(await visit('/mission-control')).toBe('/');
-    expect(await visit('/mission-control/intake')).toBe('/');
+    // The driver runs intake too (client 2026-12-01)
+    expect(await visit('/mission-control/intake')).toBe('allowed');
+
+    state.role = 'rep';
+    expect(await visit('/rep')).toBe('allowed');
+    for (const path of ['/mission-control', '/mission-control/intake', '/staff/driver']) {
+      expect(await visit(path)).toBe('/');
+    }
 
     state.role = 'intake_staff';
     expect(await visit('/mission-control/intake')).toBe('allowed');

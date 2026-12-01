@@ -30,6 +30,8 @@ export default function DashboardPage() {
       router.replace(ROUTES.staffDriver);
     } else if (user?.role === 'intake_staff') {
       router.replace(ROUTES.intake);
+    } else if (user?.role === 'rep') {
+      router.replace(ROUTES.rep);
     }
   }, [user, router, isCustomerPreview]);
 

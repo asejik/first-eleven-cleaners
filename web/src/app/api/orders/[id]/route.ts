@@ -1,3 +1,4 @@
+import { publicActor, publicPhotographer } from '@/lib/order-labels';
 import { NextResponse } from 'next/server';
 import type { Order } from '@/types';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -82,8 +83,9 @@ export async function GET(
         );
         const matchReady = { ready: matchReadySummary.ready, passed: matchReadySummary.passed };
         // IDOR Enforcement:
-        // If an authenticated customer accesses an order, ensure it belongs to them (unless staff or admin)
-        if (customer && customer.role !== 'admin' && customer.role !== 'staff' && customer.role !== 'driver' && customer.role !== 'intake_staff') {
+        // Anyone signed in sees only their own orders, except the owner. Drivers and intake work from
+        // their own screens, which carry no financials (client 2026-12-01)
+        if (customer && customer.role !== 'admin') {
           if (dbOrder.customer_id && dbOrder.customer_id !== customer.id) {
             return NextResponse.json(
               { error: 'Forbidden. You do not have permission to view this order.' },
@@ -155,9 +157,16 @@ export async function GET(
         }
 
         // The owner's override reason is internal
-        const isStaff = ['admin', 'driver', 'intake_staff'].includes(customer.role || '');
         const { match_ready_override_reason, match_ready_override_by, ...customerOrder } = dbOrder;
-        const visibleOrder = isStaff ? { ...dbOrder, match_ready: matchReady } : { ...customerOrder, match_ready: matchReady };
+        // A customer never receives staff names or account IDs
+        const visibleOrder = customer.role === 'admin'
+          ? { ...dbOrder, match_ready: matchReady }
+          : {
+              ...customerOrder,
+              photos: ((customerOrder.photos || []) as Array<{ captured_by?: string | null }>).map((p) => ({ ...p, captured_by: publicPhotographer(p.captured_by || '') })),
+              events: ((customerOrder.events || []) as Array<{ triggered_by?: string | null }>).map((e) => ({ ...e, triggered_by: publicActor(e.triggered_by || '') })),
+              match_ready: matchReady,
+            };
         void match_ready_override_reason;
         void match_ready_override_by;
         return NextResponse.json(await withSignedPhotoUrls({ order: visibleOrder }));

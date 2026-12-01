@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS customers (
   email VARCHAR(255) UNIQUE NOT NULL,
   phone VARCHAR(50),
   full_name VARCHAR(255) NOT NULL,
-  role VARCHAR(50) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff', 'admin', 'driver', 'intake_staff')),
+  role VARCHAR(50) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff', 'admin', 'driver', 'intake_staff', 'rep')),
   sms_consent BOOLEAN NOT NULL DEFAULT false,
   sms_promotions_consent BOOLEAN NOT NULL DEFAULT false,
   sms_consent_at TIMESTAMPTZ,
@@ -1180,6 +1180,9 @@ CREATE TABLE IF NOT EXISTS reps (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deactivated_at TIMESTAMPTZ
 );
+-- Which login sees this code's sign-ups and payout (20261201_staff_rep_logins)
+ALTER TABLE reps ADD COLUMN IF NOT EXISTS login_customer_id UUID REFERENCES customers(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_reps_login ON reps(login_customer_id) WHERE login_customer_id IS NOT NULL;
 ALTER TABLE reps ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON reps FROM anon, authenticated;
 GRANT ALL ON reps TO service_role;

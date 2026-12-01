@@ -13,7 +13,7 @@ import type { TablesUpdate } from '@/types/database';
 const UpdateStaffSchema = z.object({
   full_name: personNameSchema.optional(),
   phone: phoneSchema.optional(), // stored as E.164 (PR-18)
-  role: z.enum(['driver', 'intake_staff']).optional(),
+  role: z.enum(['driver', 'intake_staff', 'rep']).optional(),
   is_active: z.boolean().optional(),
   password: z.string().min(8).optional(),
 });
@@ -128,7 +128,7 @@ export async function PATCH(
 
     const effectiveRole =
       updates.role ||
-      (customer.role === 'admin' || customer.role === 'intake_staff' ? customer.role : 'driver');
+      (customer.role === 'admin' || customer.role === 'intake_staff' || customer.role === 'rep' ? customer.role : 'driver');
 
     const resultStaff: StaffMember = {
       id: updatedCust.id,

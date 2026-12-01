@@ -630,6 +630,7 @@ export const ROUTES = {
   admin: '/admin',
   missionControl: '/mission-control',
   intake: '/mission-control/intake',
+  rep: '/rep',
   staffDriver: '/staff/driver',
   privacy: '/privacy',
   terms: '/terms',

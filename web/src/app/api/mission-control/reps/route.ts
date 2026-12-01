@@ -22,6 +22,8 @@ const ActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('set_active'), code: z.string().max(40), active: z.boolean() }),
   // Field rep or driver (referral cards): paid at different rates (client 2026-10-14)
   z.object({ action: z.literal('set_kind'), code: z.string().max(40), kind: z.enum(['field', 'driver']) }),
+  // Which staff login sees this code on /rep; an empty email unlinks it (client 2026-12-01)
+  z.object({ action: z.literal('set_login'), code: z.string().max(40), email: z.union([z.string().trim().email('Enter the login email'), z.literal('')]) }),
 ]);
 
 export async function GET(request: Request) {
@@ -31,12 +33,14 @@ export async function GET(request: Request) {
     if (!isSupabaseConfigured()) return NextResponse.json({ reps: [] });
     const supabase = createAdminClient();
     const [{ data: reps }, { data: stamped }] = await Promise.all([
-      supabase.from('reps').select('code, territory_id, rep_name, kind, active, created_at, deactivated_at').order('code'),
+      supabase.from('reps').select('code, territory_id, rep_name, kind, active, created_at, deactivated_at, login:customers!login_customer_id(email)').order('code'),
       supabase.from('customers').select('rep_code').not('rep_code', 'is', null).limit(20000),
     ]);
     const counts = new Map<string, number>();
     for (const row of stamped || []) if (row.rep_code) counts.set(row.rep_code, (counts.get(row.rep_code) || 0) + 1);
-    return NextResponse.json({ reps: (reps || []).map((r) => ({ ...r, customers: counts.get(r.code) || 0 })) });
+    return NextResponse.json({
+      reps: (reps || []).map(({ login, ...r }) => ({ ...r, login_email: login?.email ?? null, customers: counts.get(r.code) || 0 })),
+    });
   } catch (err: unknown) {
     return apiError('api/mission-control/reps', err, 500);
   }
@@ -75,6 +79,28 @@ export async function POST(request: Request) {
         ip: getClientIp(request),
       });
       return NextResponse.json({ success: true, code });
+    }
+
+    if (body.action === 'set_login') {
+      let loginId: string | null = null;
+      if (body.email) {
+        const { data: login } = await supabase.from('customers').select('id, role').eq('email', body.email.toLowerCase()).maybeSingle();
+        if (!login || (login.role !== 'rep' && login.role !== 'driver')) {
+          return NextResponse.json({ error: 'Add that person under Staff as a Field Rep (or Driver) first.' }, { status: 400 });
+        }
+        loginId = login.id;
+      }
+      const { data: linked } = await supabase.from('reps').update({ login_customer_id: loginId }).eq('code', code).select('code');
+      if (!linked || linked.length === 0) return NextResponse.json({ error: 'No rep has that code.' }, { status: 404 });
+      await recordAdminAction(supabase, {
+        actor: auth.customer,
+        action: 'rep.set_login',
+        targetType: 'rep',
+        targetId: code,
+        details: { login_customer_id: loginId },
+        ip: getClientIp(request),
+      });
+      return NextResponse.json({ success: true });
     }
 
     const { data: changed } = await supabase

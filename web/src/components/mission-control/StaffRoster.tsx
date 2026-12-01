@@ -13,6 +13,7 @@ const ROLE_COLORS: Record<string, string> = {
   admin: '#8B5CF6',
   driver: '#3B82F6',
   intake_staff: '#10B981',
+  rep: '#C9A14A',
 };
 
 export function StaffRoster() {
@@ -22,7 +23,7 @@ export function StaffRoster() {
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
-  const [roleFilter, setRoleFilter] = useState<'all' | 'driver' | 'intake_staff' | 'admin'>('all');
+  const [roleFilter, setRoleFilter] = useState<'all' | StaffMember['role']>('all');
 
   const staff = data?.staff || [];
 
@@ -109,7 +110,7 @@ export function StaffRoster() {
 
         {/* Filter Pills */}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
-          {(['all', 'driver', 'intake_staff', 'admin'] as const).map((filter) => (
+          {(['all', 'driver', 'intake_staff', 'rep', 'admin'] as const).map((filter) => (
             <button
               key={filter}
               type="button"
@@ -132,6 +133,8 @@ export function StaffRoster() {
                 ? 'Drivers'
                 : filter === 'intake_staff'
                 ? 'Intake'
+                : filter === 'rep'
+                ? 'Reps'
                 : 'Admins'}
             </button>
           ))}
@@ -189,6 +192,8 @@ export function StaffRoster() {
                         <Badge variant="delivered" size="sm">🚐 Van Delivery Driver</Badge>
                       ) : member.role === 'intake_staff' ? (
                         <Badge variant="cleaning" size="sm">⚖️ Intake Specialist</Badge>
+                      ) : member.role === 'rep' ? (
+                        <Badge variant="picked_up" size="sm">🪪 Field Rep</Badge>
                       ) : (
                         <Badge variant="warning" size="sm">⚡ Operations Director</Badge>
                       )}

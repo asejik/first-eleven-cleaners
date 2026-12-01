@@ -4,6 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { verifyApiAuth } from '@/lib/supabase/auth-helpers';
 import { withSignedPhotoUrls } from '@/lib/storage';
 import { apiError } from '@/lib/api-errors';
+import { recordAdminAction } from '@/lib/audit-log';
+import { getClientIp } from '@/lib/rate-limiter';
 import { checkTickAllowed, MATCH_READY_ITEMS } from '@/lib/match-ready';
 import { addCheckPhoto, loadMatchReady, setCheckItem } from '@/lib/match-ready-store';
 
@@ -69,6 +71,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     if ('plant_ticket_number' in body) {
       await supabase.from('orders').update({ plant_ticket_number: body.plant_ticket_number || null }).eq('id', id);
+      await recordAdminAction(supabase, {
+        actor: auth.customer,
+        action: 'order.plant_ticket',
+        targetType: 'order',
+        targetId: id,
+        details: { plant_ticket_number: body.plant_ticket_number || null },
+        ip: getClientIp(request),
+      });
     } else if ('photo' in body) {
       if (['out_for_delivery', 'delivered', 'cancelled'].includes(state.order.status)) {
         return NextResponse.json({ error: 'This order has already left the check.' }, { status: 409 });
