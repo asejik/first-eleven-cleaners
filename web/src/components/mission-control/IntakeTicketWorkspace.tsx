@@ -4,13 +4,17 @@ import { useState, useMemo, useRef } from 'react';
 import { useSubmitIntake, useIntakePreview } from '@/hooks/useIntake';
 import { Button, Badge } from '@/components/ui';
 import { useUIStore } from '@/stores/ui-store';
-import { DRY_CLEAN_PRICES, WASH_FOLD_PRICE_PER_LB, WASH_FOLD_MINIMUM_LBS, catalogPriceLabel, type OrderStatusKey } from '@/lib/constants';
+import { DRY_CLEAN_PRICES, WASH_FOLD_PRICE_PER_LB, WASH_FOLD_MINIMUM_LBS, type OrderStatusKey } from '@/lib/constants';
+import { IntakeItemCounter } from './IntakeItemCounter';
 import { ENV_FEE_LABEL, SALES_TAX_LABEL } from '@/lib/published-prices';
 import { priceIntakeLine, quoteBandMaxCents } from '@/lib/intake-quote';
 import type { Order } from '@/types';
 import styles from '@/app/mission-control/intake/page.module.css';
 import { prepareImageForUpload } from '@/lib/image-upload';
 import { MatchReadyChecklist } from './MatchReadyChecklist';
+
+/** One step per screen (client 2026-12-01) */
+const STEPS = ['Count or weigh', 'Checks', 'Review', 'Finalize'];
 
 export interface IntakeTicketWorkspaceProps {
   order: Order;
@@ -98,6 +102,8 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
     }
     return [];
   });
+
+  const [step, setStep] = useState(0);
 
   const handleCounterChange = (key: string, delta: number) => {
     setDryCleanCounts((prev) => {
@@ -212,7 +218,15 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
   const quotesInvalid = quoteErrors.length > 0;
   const preview = useIntakePreview({ ...payload, photos: [] }, !isAlreadyFinalized && !needsWeight && !quotesInvalid);
   const charge = preview.data;
-  const canFinalize = !isAlreadyFinalized && !needsWeight && !quotesInvalid && Boolean(charge);
+  // Well above the estimate: a note or photo first (the server enforces it too)
+  const needsReason = Boolean(charge?.over_estimate) && !intakeNotes.trim() && photos.length === 0;
+  const canFinalize = !isAlreadyFinalized && !needsWeight && !quotesInvalid && !needsReason && Boolean(charge);
+  const countBlocked = needsWeight || quotesInvalid;
+  const errors = [
+    ...quoteErrors,
+    ...(needsWeight ? ["Weigh the wash & fold laundry: the weight can't be 0 lbs."] : []),
+    ...(preview.error ? [(preview.error as Error).message] : []),
+  ];
 
   const handleFinalizeIntake = async () => {
     if (!canFinalize) return;
@@ -248,6 +262,19 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
       });
     }
   };
+
+  const notesField = (
+    <label style={{ fontSize: 'var(--text-xs)', fontWeight: 'bold', display: 'grid', gap: '4px' }}>
+      Intake Condition &amp; Stain Notes
+      <input
+        type="text"
+        value={intakeNotes}
+        onChange={(e) => setIntakeNotes(e.target.value)}
+        placeholder="e.g. Light coffee spot on right cuff treated with enzyme pre-wash."
+        style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-lg)', border: '1px solid #334155', background: '#0f172a', color: '#ffffff', fontSize: '16px' }}
+      />
+    </label>
+  );
 
   return (
     <div className={styles.formCol}>
@@ -297,6 +324,23 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
         </Badge>
       </div>
 
+      <nav className={styles.stepBar} aria-label="Intake steps">
+        {STEPS.map((label, i) => (
+          <button
+            key={label}
+            type="button"
+            className={`${styles.stepBtn} ${step === i ? styles.stepBtnActive : ''}`}
+            aria-current={step === i ? 'step' : undefined}
+            disabled={i > 0 && countBlocked}
+            onClick={() => setStep(i)}
+          >
+            {i + 1}. {label}
+          </button>
+        ))}
+      </nav>
+
+      {step === 0 && (
+      <>
       {/* Digital Scale Section */}
       {showWeight && (
       <div className={styles.sectionCard}>
@@ -328,65 +372,14 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
 
       )}
 
-      {/* Dry Cleaning Itemizer */}
       {showItems && (
-      <div className={styles.sectionCard}>
-        <h3 className={styles.sectionTitle}>
-          <span>👔</span> Dry Clean &amp; Household Line-Item Counter
-        </h3>
-
-        <div className={styles.itemsGrid}>
-          {Object.keys(DRY_CLEAN_PRICES).filter((key) => DRY_CLEAN_PRICES[key].category !== 'alteration').map((key) => {
-            const item = DRY_CLEAN_PRICES[key];
-            const qty = dryCleanCounts[key] || 0;
-            const awaiting = linePrices.find((l) => l.key === key)?.line;
-            return (
-              <div key={key} className={styles.itemCounterCard}>
-                <div>
-                  <span className={styles.itemLabel}>{item.label}</span>
-                  <span className={styles.itemPrice}>
-                    {catalogPriceLabel(item)} / ea{item.dozenPrice ? ` · $${item.dozenPrice.toFixed(2)} / dozen` : ''}
-                  </span>
-                </div>
-                {item.fromPrice && qty > 0 && (
-                  <label className={styles.itemPrice} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    Quoted price each $
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min={item.price}
-                      step="0.01"
-                      placeholder={item.price.toFixed(2)}
-                      value={quotedPrices[key] || ''}
-                      onChange={(e) => setQuotedPrices((prev) => ({ ...prev, [key]: e.target.value }))}
-                      aria-label={`Quoted price for each ${item.label}`}
-                      style={{ width: '90px' }}
-                    />
-                    {awaiting?.ok && awaiting.awaitingApproval && <span>needs the customer&apos;s OK</span>}
-                  </label>
-                )}
-                <div className={styles.counterActions}>
-                  <button
-                    type="button"
-                    className={styles.counterBtn}
-                    onClick={() => handleCounterChange(key, -1)}
-                  >
-                    -
-                  </button>
-                  <span className={styles.qtyDisplay}>{qty}</span>
-                  <button
-                    type="button"
-                    className={styles.counterBtn}
-                    onClick={() => handleCounterChange(key, 1)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+        <IntakeItemCounter
+          counts={dryCleanCounts}
+          onChange={handleCounterChange}
+          quotedPrices={quotedPrices}
+          onQuote={(key, value) => setQuotedPrices((prev) => ({ ...prev, [key]: value }))}
+          awaitingKeys={linePrices.filter(({ line }) => line.ok && line.awaitingApproval).map((l) => l.key)}
+        />
       )}
 
       {!isAlreadyFinalized && (!showWeight || !showItems) && (
@@ -459,6 +452,11 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
         </div>
       )}
 
+      </>
+      )}
+
+      {step === 1 && (
+      <>
       {/* Match-Ready Check items 1-5, when the bag comes in (client 2026-10-14) */}
       <MatchReadyChecklist orderId={order.id} phase="intake" />
 
@@ -563,30 +561,28 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
           </div>
         )}
 
-        <div>
-          <label style={{ fontSize: 'var(--text-xs)', fontWeight: 'bold', display: 'block', marginBottom: '4px' }}>
-            Intake Condition &amp; Stain Notes
-          </label>
-          <input
-            type="text"
-            value={intakeNotes}
-            onChange={(e) => setIntakeNotes(e.target.value)}
-            placeholder="e.g. Light coffee spot on right cuff treated with enzyme pre-wash."
-            style={{
-              width: '100%',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-lg)',
-              border: '1px solid #334155',
-              background: '#0f172a',
-              color: '#ffffff',
-              fontSize: 'var(--text-sm)',
-            }}
-          />
-        </div>
+        {notesField}
       </div>
 
-      {/* Finalize Bar */}
-      <div className={styles.finalizeBar}>
+      </>
+      )}
+
+      {step === 2 && (
+        <div className={styles.sectionCard}>
+          <h3 className={styles.sectionTitle}>Review</h3>
+          <ul style={{ margin: 0, paddingLeft: '18px', color: '#e2e8f0', fontSize: 'var(--text-sm)' }}>
+            {isWashFold && <li>Wash &amp; fold: {weightLbs} lbs ({billedWeight} lbs billed) ${washFoldSubtotal.toFixed(2)}</li>}
+            {linePrices.map(({ key, line }) => (
+              <li key={key}>
+                {dryCleanCounts[key]}x {DRY_CLEAN_PRICES[key]?.label || key}{line.ok ? ` $${line.subtotal.toFixed(2)}` : ''}
+              </li>
+            ))}
+            {alterationPrices.map(({ item, line }) => (
+              <li key={item.id}>
+                {item.quantity}x {DRY_CLEAN_PRICES[item.garment_type]?.label || item.garment_type}{line.ok ? ` $${line.subtotal.toFixed(2)}` : ''}
+              </li>
+            ))}
+          </ul>
         <div className={styles.totalsCol}>
           {isAlreadyFinalized ? (
             <>
@@ -625,17 +621,24 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
             </span>
           )}
         </div>
+          {charge?.over_estimate && (
+            <div role="alert" style={{ border: '1px solid #f59e0b', borderRadius: 'var(--radius-lg)', padding: '12px', color: '#fde68a', display: 'grid', gap: '8px' }}>
+              <strong>Well above the ${charge.estimate.toFixed(2)} estimate. Add a note here, or a photo under Checks. The customer is texted before the card is charged.</strong>
+              {notesField}
+            </div>
+          )}
+        </div>
+      )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
-          {[
-            ...quoteErrors,
-            ...(needsWeight ? ["Weigh the wash & fold laundry: the weight can't be 0 lbs."] : []),
-            ...(preview.error ? [(preview.error as Error).message] : []),
-          ].map((err) => (
-            <span key={err} role="alert" style={{ fontSize: 'var(--text-xs)', color: '#fca5a5' }}>
-              {err}
+      {step === 3 && (
+        <div className={styles.finalizeBar}>
+          <div className={styles.totalsCol}>
+            <span style={{ fontSize: 'var(--text-xs)', color: '#94a3b8' }}>{isAlreadyFinalized ? 'ORDER TOTAL:' : 'WILL BE CHARGED:'}</span>
+            <span className={styles.subtotalText}>
+              {isAlreadyFinalized ? `$${Number(order.total || 0).toFixed(2)}` : charge ? `$${charge.to_charge.toFixed(2)}` : preview.isFetching ? 'Calculating…' : '—'}
             </span>
-          ))}
+            {needsReason && <span role="alert" style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }}>Add a note or photo first (see Review).</span>}
+          </div>
           <Button
             variant="primary"
             size="lg"
@@ -648,6 +651,23 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
               : '⚡ Finalize Intake & Charge Card on File'}
           </Button>
         </div>
+      )}
+
+      {errors.map((err) => (
+        <span key={err} role="alert" style={{ fontSize: 'var(--text-sm)', color: '#fca5a5' }}>
+          {err}
+        </span>
+      ))}
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <Button variant="outlineLight" size="lg" type="button" disabled={step === 0} onClick={() => setStep(step - 1)}>
+          ← Back
+        </Button>
+        {step < STEPS.length - 1 && (
+          <Button variant="primary" size="lg" type="button" disabled={countBlocked} onClick={() => setStep(step + 1)}>
+            Next: {STEPS[step + 1]} →
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -7,17 +7,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 type Row = Record<string, unknown>;
 let order: Row;
 const writes: string[] = [];
+let threshold: Row | null = null;
 
 const fake = {
   from: (table: string) => {
     const b: Record<string, unknown> = {
       select: () => b,
       eq: () => b,
+      neq: () => b,
+      in: () => b,
       limit: () => b,
       insert: () => (writes.push(`insert ${table}`), b),
       update: () => (writes.push(`update ${table}`), b),
       delete: () => (writes.push(`delete ${table}`), b),
-      maybeSingle: async () => ({ data: table === 'orders' ? order : null, error: null }),
+      maybeSingle: async () => ({ data: table === 'orders' ? order : table === 'app_settings' && threshold ? { value: threshold } : null, error: null }),
       then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
     return b;
@@ -26,6 +29,10 @@ const fake = {
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => fake }));
 vi.mock('@/lib/supabase/auth-helpers', () => ({ verifyApiAuth: async () => ({ customer: { id: 'a1', role: 'admin' }, user: {} }) }));
 const capture = vi.hoisted(() => vi.fn());
+const dispatch = vi.hoisted(() => vi.fn<(payload: unknown) => Promise<{ success: boolean }>>(async () => ({ success: true })));
+vi.mock('@/lib/messaging', () => ({ messagingService: { dispatchStageNotification: dispatch } }));
+vi.mock('@/lib/after-response', () => ({ runAfterResponse: () => undefined }));
+vi.mock('@/lib/audit-log', () => ({ recordAdminAction: vi.fn() }));
 vi.mock('@/lib/payment-capture', () => ({ captureOrderPayment: capture, releaseOrderHold: vi.fn() }));
 
 import { POST } from '@/app/api/intake/route';
@@ -37,6 +44,8 @@ const post = (body: Row) =>
 beforeEach(() => {
   writes.length = 0;
   capture.mockClear();
+  dispatch.mockClear();
+  threshold = null;
   order = { id, status: 'picked_up', order_type: 'dry_clean', payment_status: 'authorized', express_tier: 'standard', customer_id: null, frequency: 'one_time' };
 });
 
@@ -77,5 +86,69 @@ describe('who sees what at intake', () => {
     expect(code).toContain('customer:customers!customer_id(id, full_name, preferences:');
     expect(code).toContain('return isAdmin ? row : withoutPaymentIds(row);');
     expect(code).toContain('filter((o) => isAdmin || Date.parse(o.updated_at) >= Date.parse(todayStart))');
+  });
+});
+
+// Client 2026-12-01: well above the estimate needs a note or photo, and the customer first.
+describe('over the estimate', () => {
+  const items = [{ garment_type: 'shirt_blouse', quantity: 20 }];
+
+  beforeEach(() => {
+    order.total = 100;
+    threshold = { percent: 15 };
+  });
+
+  it('flags it in the preview', async () => {
+    const body = await (await post({ preview: true, dry_clean_items: items })).json();
+    expect(body).toMatchObject({ estimate: 100, over_estimate: true });
+  });
+
+  it('refuses to finalize without a note or photo, saving and charging nothing', async () => {
+    expect((await post({ dry_clean_items: items })).status).toBe(400);
+    expect(writes).toEqual([]);
+    expect(capture).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('charges nothing when the customer cannot be told', async () => {
+    dispatch.mockResolvedValueOnce({ success: false });
+    expect((await post({ dry_clean_items: items, intake_notes: 'More shirts than booked' })).status).toBe(502);
+    expect(writes).toEqual([]);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('texts the customer before the charge', async () => {
+    capture.mockResolvedValue({ paymentStatus: 'charged', paymentId: 'p1', amountDue: 0, note: 'ok' });
+    await post({ dry_clean_items: items, intake_notes: 'More shirts than booked' });
+    expect(dispatch.mock.invocationCallOrder[0]).toBeLessThan(capture.mock.invocationCallOrder[0]);
+    expect(JSON.stringify(dispatch.mock.calls[0])).toContain('More shirts than booked');
+  });
+
+  it('is off until a threshold is set', async () => {
+    threshold = null;
+    const body = await (await post({ preview: true, dry_clean_items: items })).json();
+    expect(body.over_estimate).toBe(false);
+  });
+});
+
+describe('threshold rule', () => {
+  it('trips on either the percentage or the dollars, only when strictly above', async () => {
+    const { isOverEstimate } = await import('@/lib/intake-threshold');
+    expect(isOverEstimate(100, 115, { percent: 15, dollars: null })).toBe(false);
+    expect(isOverEstimate(100, 115.01, { percent: 15, dollars: null })).toBe(true);
+    expect(isOverEstimate(100, 121, { percent: 50, dollars: 20 })).toBe(true);
+    expect(isOverEstimate(100, 500, { percent: null, dollars: null })).toBe(false);
+    expect(isOverEstimate(100, 90, { percent: 0, dollars: 0 })).toBe(false);
+  });
+});
+
+describe('item list', () => {
+  it('shows most-used items first, keeps counted ones, and searches everything', async () => {
+    const { visibleItemKeys, MOST_USED_ITEMS } = await import('@/lib/intake-items');
+    const first = visibleItemKeys({ napkin: 2 }, '', false);
+    expect(first.keys).toEqual([...MOST_USED_ITEMS, 'napkin']);
+    expect(first.hidden).toBeGreaterThan(0);
+    expect(visibleItemKeys({}, 'gown', false).keys).toEqual(['evening_gown']);
+    expect(visibleItemKeys({}, '', true).hidden).toBe(0);
   });
 });

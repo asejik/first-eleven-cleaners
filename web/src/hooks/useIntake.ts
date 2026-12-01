@@ -66,6 +66,9 @@ export interface IntakePreview {
   total: number;
   credit: number;
   to_charge: number;
+  estimate: number;
+  /** Well above the estimate: a note or photo is needed and the customer is told first */
+  over_estimate: boolean;
 }
 
 async function postIntake(body: IntakePayload & { preview?: boolean }) {

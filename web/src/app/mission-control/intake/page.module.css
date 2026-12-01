@@ -365,3 +365,38 @@
   color: var(--color-gold);
 }
 
+
+/* One step per screen, with big buttons (client 2026-12-01) */
+.stepBar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--space-2);
+}
+
+.stepBtn {
+  min-height: 52px;
+  border-radius: var(--radius-lg);
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stepBtnActive {
+  background: var(--color-gold);
+  border-color: var(--color-gold);
+  color: var(--color-navy);
+}
+
+.itemSearch {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 16px;
+}

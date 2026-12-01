@@ -28,6 +28,7 @@ import { priceIntakeLine } from '@/lib/intake-quote';
 import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
 import { recordRepConversion } from '@/lib/rep-payouts';
+import { getIntakeThreshold, isOverEstimate } from '@/lib/intake-threshold';
 
 
 const IntakeSchema = z.object({
@@ -163,6 +164,7 @@ export async function POST(request: Request) {
         delivery_date,
         delivery_window,
         weight_lbs,
+        total,
         discount_amount,
         express_tier,
         promo_code,
@@ -370,11 +372,18 @@ export async function POST(request: Request) {
     });
     const finalTotal = financials.finalTotal;
 
+    // Well above the estimate (client 2026-12-01): a note or photo, and the customer hears first.
+    // Only on the first intake, while the order total is still the estimate
+    const estimate = Number(order.total) || 0;
+    const overEstimate = order.status === 'picked_up' && isOverEstimate(estimate, finalTotal, await getIntakeThreshold(supabase));
+
     if (preview) {
       const chargeable = ['authorized', 'pending', 'failed'].includes(order.payment_status || 'pending');
       const credit = chargeable && order.customer_id ? await previewCreditForOrder(supabase, order.customer_id, order.id, finalTotal) : 0;
       return NextResponse.json({
         preview: true,
+        estimate,
+        over_estimate: overEstimate,
         subtotal,
         express_surcharge: financials.expressSurcharge,
         discount: financials.discountAmount,
@@ -385,6 +394,41 @@ export async function POST(request: Request) {
         credit,
         to_charge: Math.round((finalTotal - credit) * 100) / 100,
       });
+    }
+
+    if (overEstimate) {
+      if (!intake_notes.trim() && photos.length === 0) {
+        return NextResponse.json({ error: `This is well above the $${estimate.toFixed(2)} estimate: add a note or a photo first.` }, { status: 400 });
+      }
+      // Sent and awaited before anything is saved or charged
+      const who = (Array.isArray(order.customer) ? order.customer[0] : order.customer) as { full_name?: string; phone?: string; email?: string } | null;
+      const number = order.order_number || order.id.slice(0, 8);
+      const reason = intake_notes.trim();
+      const told = await messagingService
+        .dispatchStageNotification({
+          orderId: order.id,
+          orderNumber: number,
+          customerName: who?.full_name || 'Valued Customer',
+          customerPhone: who?.phone || '',
+          ...(who?.phone ? {} : { smsConsent: false }),
+          customerEmail: who?.email,
+          stage: 'weighed_itemized',
+          pickupDate: order.pickup_date,
+          pickupWindow: order.pickup_window,
+          deliveryDate: order.delivery_date,
+          deliveryWindow: order.delivery_window,
+          total: finalTotal,
+          trackingUrl: `${getAppBaseUrl()}/track/${order.id}`,
+          customTitle: 'Your total is higher than the estimate',
+          customMessage: `First Eleven Cleaners: After counting order #${number}, the total is $${finalTotal.toFixed(2)} (estimate $${estimate.toFixed(2)}).${reason ? ` Note: ${reason.slice(0, 200)}` : ''} We'll charge your card on file now. Questions? Just reply. ${getAppBaseUrl()}/track/${order.id}`,
+        })
+        .catch((err: unknown) => {
+          reportError('api/intake', err, { details: `Order ${number}: over-estimate message not sent` });
+          return null;
+        });
+      if (!told?.success) {
+        return NextResponse.json({ error: "The customer couldn't be told about the higher total, so nothing was charged. Please try again." }, { status: 502 });
+      }
     }
 
     // 3. Replace the cleaning lines with the weighed itemization; alteration lines (with their
