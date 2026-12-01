@@ -150,6 +150,8 @@ export async function GET(request: Request) {
           delivery_date,
           delivery_window,
           notes,
+          plant_ticket_number,
+          plant_piece_count,
           created_at,
           customer:customers!customer_id(id, full_name, phone, email, preferences:customer_preferences(gate_code, delivery_instructions)),
           address:addresses(id, street, unit, city, state, zip, delivery_notes),
@@ -173,6 +175,8 @@ export async function GET(request: Request) {
           delivery_date,
           delivery_window,
           notes,
+          plant_ticket_number,
+          plant_piece_count,
           created_at,
           updated_at,
           customer:customers!customer_id(id, full_name, phone, email, preferences:customer_preferences(gate_code, delivery_instructions)),
@@ -316,8 +320,12 @@ export async function GET(request: Request) {
       return true;
     });
 
+    // At the plant, for "Collect from plant" (client 2026-12-01): still cleaning, or in the check
+    const atPlant = allActive.filter((o) => o.status === 'in_cleaning' || o.status === 'match_ready_check');
+
     return NextResponse.json(await withSignedPhotoUrls({
       pickups,
+      at_plant: atPlant,
       picked_up_history: pickedUpHistory,
       picked_up_completed: pickedUpCompleted,
       ready_at_plant: readyAtPlant,
@@ -336,7 +344,7 @@ export async function GET(request: Request) {
     }));
   } catch (err) {
     console.error('Driver API error:', err);
-    return NextResponse.json({ pickups: [], picked_up_history: [], picked_up_completed: [], ready_at_plant: [], deliveries: [], completed: [] }, { status: 500 });
+    return NextResponse.json({ pickups: [], picked_up_history: [], picked_up_completed: [], at_plant: [], ready_at_plant: [], deliveries: [], completed: [] }, { status: 500 });
   }
 }
 

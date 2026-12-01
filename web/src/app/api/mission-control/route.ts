@@ -1,3 +1,5 @@
+import { countMismatch, intakePieceCount } from '@/lib/plant-handover';
+import { z } from 'zod';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { verifyApiAuth } from '@/lib/supabase/auth-helpers';
@@ -23,10 +25,16 @@ import { rebookLineForDelivered } from '@/lib/rebook';
 
 /** Intake staff may make these two moves (the Match-Ready Check, client 2026-10-14); the rest is admin only. */
 const INTAKE_MOVES: Array<[string, string]> = [
+  ['weighed_itemized', 'in_cleaning'], // handed to plant (client 2026-12-01)
   ['in_cleaning', MATCH_READY_STAGE],
   [MATCH_READY_STAGE, 'out_for_delivery'],
 ];
 
+
+const HandoverSchema = z.object({
+  plant_ticket_number: z.string().trim().min(1).max(40),
+  plant_piece_count: z.number().int().min(0).max(5000),
+});
 
 // Columns the board, archive and Express views read
 const ORDER_COLUMNS = `
@@ -56,6 +64,7 @@ const ORDER_COLUMNS = `
         payment_reminder_stage,
         notes,
         plant_ticket_number,
+        plant_piece_count,
         match_ready_override_reason,
         rep_code,
         created_at,
@@ -250,7 +259,7 @@ export async function POST(request: Request) {
       // Fetch order
       const { data: order, error: orderErr } = await supabase
         .from('orders')
-        .select('*, customer:customers!customer_id(*)')
+        .select('*, customer:customers!customer_id(*), items:order_items(service_type, quantity, quote_status)')
         .eq('id', order_id)
         .maybeSingle();
 
@@ -266,6 +275,14 @@ export async function POST(request: Request) {
       if (!isAdmin && !INTAKE_MOVES.some(([from, to]) => from === order.status && to === new_stage)) {
         return NextResponse.json({ error: 'Only an admin can make this move.' }, { status: 403 });
       }
+
+      // Handed to plant (client 2026-12-01): the plant's ticket and piece count. Staff must give
+      // both; the owner may still move a card on the board without them.
+      const handover = new_stage === 'in_cleaning' ? HandoverSchema.safeParse(body) : null;
+      if (handover && !handover.success && (!isAdmin || body.plant_piece_count !== undefined)) {
+        return NextResponse.json({ error: "Enter the plant's ticket number and piece count." }, { status: 400 });
+      }
+      const plant = handover?.success ? handover.data : null;
 
       // The Match-Ready gate: items 1-10 and the return photo, or the owner's override (client 2026-10-14)
       if (order.status === MATCH_READY_STAGE) {
@@ -299,7 +316,13 @@ export async function POST(request: Request) {
       // Conditional update: only applies if the order is still in the stage the board saw
       const { data: updatedRows, error: updateErr } = await supabase
         .from('orders')
-        .update({ status: new_stage, updated_at: new Date().toISOString() })
+        .update({
+          status: new_stage,
+          updated_at: new Date().toISOString(),
+          ...(plant ?? {}),
+          // The driver who finishes the check has the order in the van (no second "load" step)
+          ...(new_stage === 'out_for_delivery' && auth.customer?.role === 'driver' ? { assigned_driver_id: auth.customer.id } : {}),
+        })
         .eq('id', order.id)
         .eq('status', order.status)
         .select('id');
@@ -331,7 +354,11 @@ export async function POST(request: Request) {
       await supabase.from('order_events').insert({
         order_id: order.id,
         status: new_stage,
-        note: `Stage advanced to ${new_stage} via Mission Control Ops Board.`,
+        note: plant
+          ? `Handed to plant: ticket ${plant.plant_ticket_number}, ${plant.plant_piece_count} pieces.${
+              countMismatch(order.items, plant.plant_piece_count) ? ` [COUNT MISMATCH] Intake counted ${intakePieceCount(order.items)}.` : ''
+            }`
+          : `Stage advanced to ${new_stage} via Mission Control Ops Board.`,
         triggered_by: adminLabel,
       });
 
@@ -350,6 +377,7 @@ export async function POST(request: Request) {
           from: order.status,
           to: new_stage,
           payment_status: order.payment_status,
+          ...(plant ?? {}),
           ...(needsOverride ? { manager_override: true, override_reason: override_reason || null } : {}),
         },
         ip: getClientIp(request),

@@ -9,6 +9,8 @@ export interface DriverManifestResponse {
   picked_up_history: Order[];
   picked_up_completed?: Order[];
   ready_at_plant: Order[];
+  /** In cleaning or in the Match-Ready Check: "Collect from plant" */
+  at_plant?: Order[];
   deliveries: Order[];
   completed: Order[];
   meta: {
