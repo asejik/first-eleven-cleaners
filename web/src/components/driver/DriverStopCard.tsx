@@ -3,6 +3,7 @@
 import { Badge } from '@/components/ui';
 import type { Order } from '@/types';
 import styles from '@/app/staff/driver/page.module.css';
+import { formatDeliveryDate } from '@/lib/order-progress';
 
 export interface DriverStopCardProps {
   order: Order;
@@ -70,7 +71,7 @@ export function DriverStopCard({
             <h2 className={styles.customerName}>{customer?.full_name || 'Customer'}</h2>
           </div>
           <Badge variant="warning">
-            {order.pickup_window === 'morning' ? 'Morning' : 'Evening'}
+            {formatDeliveryDate(order.pickup_date)} · {order.pickup_window === 'morning' ? 'Morning' : 'Evening'}
           </Badge>
         </div>
 
@@ -259,7 +260,7 @@ export function DriverStopCard({
             <h2 className={styles.customerName}>{customer?.full_name || 'Customer'}</h2>
           </div>
           <Badge variant="out_for_delivery">
-            {order.delivery_window === 'morning' ? 'Morning (7:30-10AM)' : 'Evening (5-8PM)'}
+            {formatDeliveryDate(order.delivery_date)} · {order.delivery_window === 'morning' ? 'Morning (7:30-10AM)' : 'Evening (5-8PM)'}
           </Badge>
         </div>
 

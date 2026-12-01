@@ -17,6 +17,7 @@ import { CancelledOrderPanel } from '@/components/orders/CancelledOrderPanel';
 import { QuoteApprovalCard } from '@/components/orders/QuoteApprovalCard';
 import { GoogleReviewCard } from '@/components/orders/GoogleReviewCard';
 import styles from './page.module.css';
+import { garmentLabel, isCharged, publicActor } from '@/lib/order-labels';
 
 export default function OrderDetailPage() {
   const routeParams = useParams();
@@ -311,7 +312,7 @@ export default function OrderDetailPage() {
               {order.items?.map((item) => (
                 <div key={item.id} className={styles.itemRow}>
                   <div>
-                    <p className={styles.itemLabel}>{item.notes || item.garment_type}</p>
+                    <p className={styles.itemLabel}>{item.notes || garmentLabel(item.garment_type)}</p>
                     <span className={styles.itemSubtext}>Qty: {item.quantity}</span>
                   </div>
                   <span className={styles.itemTotal}>${item.subtotal.toFixed(2)}</span>
@@ -345,7 +346,7 @@ export default function OrderDetailPage() {
                 <span>${financials.salesTax.toFixed(2)}</span>
               </div>
               <div className={styles.finalRow}>
-                <span>Final Total Charged</span>
+                <span>{isCharged(order.payment_status) ? 'Final Total Charged' : 'Estimated total'}</span>
                 <span>${order.total ? order.total.toFixed(2) : financials.total.toFixed(2)}</span>
               </div>
             </div>
@@ -373,7 +374,7 @@ export default function OrderDetailPage() {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}{' '}
-                      • {ev.triggered_by}
+                      • {publicActor(ev.triggered_by || '')}
                     </span>
                   </div>
                 </div>

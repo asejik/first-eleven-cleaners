@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, useMemo, useRef } from 'react';
-import { useSubmitIntake } from '@/hooks/useIntake';
+import { useSubmitIntake, useIntakePreview } from '@/hooks/useIntake';
 import { Button, Badge } from '@/components/ui';
 import { useUIStore } from '@/stores/ui-store';
 import { DRY_CLEAN_PRICES, WASH_FOLD_PRICE_PER_LB, WASH_FOLD_MINIMUM_LBS, catalogPriceLabel, type OrderStatusKey } from '@/lib/constants';
+import { ENV_FEE_LABEL, SALES_TAX_LABEL } from '@/lib/published-prices';
 import { priceIntakeLine, quoteBandMaxCents } from '@/lib/intake-quote';
 import type { Order } from '@/types';
 import styles from '@/app/mission-control/intake/page.module.css';
@@ -22,12 +23,14 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
   const addToast = useUIStore((s) => s.addToast);
 
   // Initialize form state directly from order props
-  const [weightLbs, setWeightLbs] = useState<number>(() => order.weight_lbs || (order.order_type === 'dry_clean' ? 0 : 15));
+  // A bag awaiting intake starts unweighed: the booking's weight is only the customer's guess
+  const [weightLbs, setWeightLbs] = useState<number>(() => (order.status === 'picked_up' ? 0 : order.weight_lbs || 0));
   const [dryCleanCounts, setDryCleanCounts] = useState<Record<string, number>>(() => {
     const counts: Record<string, number> = {};
     if (order.items && order.items.length > 0) {
       order.items.forEach((item) => {
-        if (item.service_type === 'alteration') return; // alterations have their own panel
+        // Alterations have their own panel; laundry is the weight box, not a counted item
+        if (item.service_type !== 'dry_clean') return;
         const matchingKey = Object.keys(DRY_CLEAN_PRICES).find(
           (k) => DRY_CLEAN_PRICES[k].label === item.garment_type
         ) || item.garment_type;
@@ -36,7 +39,10 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
     }
     return counts;
   });
-  const [intakeNotes, setIntakeNotes] = useState<string>(() => order.notes || '');
+  const [intakeNotes, setIntakeNotes] = useState('');
+  // Only what the order needs (client 2026-12-01); the other can be added if the bag holds it
+  const [showWeight, setShowWeight] = useState(() => order.order_type !== 'dry_clean' || weightLbs > 0);
+  const [showItems, setShowItems] = useState(() => order.order_type !== 'wash_fold' || Object.keys(dryCleanCounts).length > 0);
   // Staff quotes for "from" items (evening gown, wedding dress, drapes), as typed
   // (a re-intake keeps an earlier quote above the starting price)
   const [quotedPrices, setQuotedPrices] = useState<Record<string, string>>(() => {
@@ -180,35 +186,40 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
   const awaitingCount = [...linePrices, ...alterationPrices].filter(({ line }) => line.ok && line.awaitingApproval).length;
 
   const subtotal = washFoldSubtotal + dryCleanSubtotal + alterationSubtotal;
-  const discount = order.discount_amount || 0;
-  const total = Math.max(0, subtotal - discount);
 
   const isAlreadyFinalized =
     order.status === 'in_cleaning' ||
     order.status === 'match_ready_check' ||
     order.status === 'out_for_delivery' ||
     order.status === 'delivered';
+  const needsWeight = order.order_type === 'wash_fold' && !isWashFold;
 
-  const handleFinalizeIntake = async () => {
-    if (isAlreadyFinalized || quoteErrors.length > 0) return;
-
-    const dryCleanItemsArray = Object.keys(dryCleanCounts)
+  const payload = {
+    order_id: order.id,
+    weight_lbs: weightLbs,
+    dry_clean_items: Object.keys(dryCleanCounts)
       .filter((k) => dryCleanCounts[k] > 0)
       .map((k) => ({
         garment_type: k,
         quantity: dryCleanCounts[k],
         ...(quoteFor(k) !== undefined ? { quoted_unit_price: quoteFor(k) } : {}),
-      }));
+      })),
+    alteration_lines: alterationItems.map((item) => ({
+      item_id: item.id,
+      ...(confirmedFor(item.id) !== undefined ? { confirmed_unit_price: confirmedFor(item.id) } : {}),
+    })),
+  };
+  const quotesInvalid = quoteErrors.length > 0;
+  const preview = useIntakePreview({ ...payload, photos: [] }, !isAlreadyFinalized && !needsWeight && !quotesInvalid);
+  const charge = preview.data;
+  const canFinalize = !isAlreadyFinalized && !needsWeight && !quotesInvalid && Boolean(charge);
+
+  const handleFinalizeIntake = async () => {
+    if (!canFinalize) return;
 
     try {
       const res = await submitIntake.mutateAsync({
-        order_id: order.id,
-        weight_lbs: weightLbs,
-        dry_clean_items: dryCleanItemsArray,
-        alteration_lines: alterationItems.map((item) => ({
-          item_id: item.id,
-          ...(confirmedFor(item.id) !== undefined ? { confirmed_unit_price: confirmedFor(item.id) } : {}),
-        })),
+        ...payload,
         photos: photos,
         advance_to_cleaning: false,
         intake_notes: intakeNotes,
@@ -220,13 +231,13 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
         addToast({
           type: 'warning',
           title: '⚠️ Payment Needed',
-          message: `Order #${order.order_number || order.id.slice(0, 8)} weighed & itemized ($${total.toFixed(2)}), but the card was declined. Cleaning can go ahead; delivery waits until it's paid.`,
+          message: `Order #${order.order_number || order.id.slice(0, 8)} weighed & itemized ($${Number(res.total).toFixed(2)}), but the card was declined. Cleaning can go ahead; delivery waits until it's paid.`,
         });
       } else {
         addToast({
           type: 'success',
           title: 'Intake & Payment Completed',
-          message: `Order #${order.order_number || order.id.slice(0, 8)} weighed & itemized ($${total.toFixed(2)}). Card on file successfully charged.`,
+          message: `Order #${order.order_number || order.id.slice(0, 8)} weighed & itemized ($${Number(res.total).toFixed(2)}). Card on file successfully charged.`,
         });
       }
     } catch (err: unknown) {
@@ -256,7 +267,7 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
         }}>
           <span style={{ fontSize: '18px' }}>⚠️</span>
           <div>
-            <strong>PAYMENT NEEDED:</strong> The card was declined for ${(Number(order.amount_due) > 0 ? Number(order.amount_due) : order.total || total).toFixed(2)}. Cleaning can go ahead; delivery waits until it&apos;s paid (Mission Control &gt; Payment Needed).
+            <strong>PAYMENT NEEDED:</strong> The card was declined for ${(Number(order.amount_due) > 0 ? Number(order.amount_due) : Number(order.total) || 0).toFixed(2)}. Cleaning can go ahead; delivery waits until it&apos;s paid (Mission Control &gt; Payment Needed).
           </div>
         </div>
       )}
@@ -287,6 +298,7 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
       </div>
 
       {/* Digital Scale Section */}
+      {showWeight && (
       <div className={styles.sectionCard}>
         <h3 className={styles.sectionTitle}>
           <span>⚖️</span> Digital Scale Wash &amp; Fold Weight
@@ -308,12 +320,16 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
             </span>
             <span className={styles.scaleFloorNote}>
               *15-lb ($45.00) minimum published floor applied automatically.
+              {!isWashFold && order.order_type === 'mixed' && ' Left at 0, no laundry is billed.'}
             </span>
           </div>
         </div>
       </div>
 
+      )}
+
       {/* Dry Cleaning Itemizer */}
+      {showItems && (
       <div className={styles.sectionCard}>
         <h3 className={styles.sectionTitle}>
           <span>👔</span> Dry Clean &amp; Household Line-Item Counter
@@ -371,6 +387,13 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
           })}
         </div>
       </div>
+      )}
+
+      {!isAlreadyFinalized && (!showWeight || !showItems) && (
+        <Button variant="outlineLight" size="sm" type="button" onClick={() => (showWeight ? setShowItems(true) : setShowWeight(true))}>
+          {showWeight ? '+ Add dry clean items' : '+ Add wash & fold laundry'}
+        </Button>
+      )}
 
       {/* Alterations booked with the order (client 2026-10-06, Parts B-D) */}
       {alterationItems.length > 0 && (
@@ -565,26 +588,50 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
       {/* Finalize Bar */}
       <div className={styles.finalizeBar}>
         <div className={styles.totalsCol}>
-          <span style={{ fontSize: 'var(--text-xs)', color: '#94a3b8' }}>ITEMIZED INTAKE TOTAL:</span>
-          <span className={styles.subtotalText}>${total.toFixed(2)}</span>
-          {discount > 0 && <span className={styles.discountPill}>Promo Discount: -${discount.toFixed(2)} applied</span>}
+          {isAlreadyFinalized ? (
+            <>
+              <span style={{ fontSize: 'var(--text-xs)', color: '#94a3b8' }}>ORDER TOTAL:</span>
+              <span className={styles.subtotalText}>${Number(order.total || 0).toFixed(2)}</span>
+            </>
+          ) : (
+            <>
+              <span style={{ fontSize: 'var(--text-xs)', color: '#94a3b8' }}>
+                {charge && charge.credit > 0 ? 'WILL BE CHARGED TO THE CARD:' : 'WILL BE CHARGED:'}
+              </span>
+              <span className={styles.subtotalText} aria-live="polite">
+                {charge ? `$${charge.to_charge.toFixed(2)}` : preview.isFetching ? 'Calculating…' : '—'}
+              </span>
+              <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>
+                {order.status === 'picked_up' ? "Customer's estimate" : 'Current order total'}: ${Number(order.total || 0).toFixed(2)}
+              </span>
+              <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                {charge
+                  ? [
+                      `Items $${charge.subtotal.toFixed(2)}`,
+                      charge.express_surcharge > 0 && `Express $${charge.express_surcharge.toFixed(2)}`,
+                      charge.discount > 0 && `Discounts -$${charge.discount.toFixed(2)}`,
+                      charge.delivery_fee > 0 && `Delivery $${charge.delivery_fee.toFixed(2)}`,
+                      `${ENV_FEE_LABEL} $${charge.environmental_fee.toFixed(2)}`,
+                      `${SALES_TAX_LABEL} $${charge.sales_tax.toFixed(2)}`,
+                      charge.credit > 0 && `Account credit -$${charge.credit.toFixed(2)}`,
+                    ].filter(Boolean).join(' · ')
+                  : `Items so far $${subtotal.toFixed(2)} (before fee and tax)`}
+              </span>
+            </>
+          )}
           {awaitingCount > 0 && (
             <span className={styles.discountPill}>
               {awaitingCount} quoted item{awaitingCount > 1 ? 's' : ''} sent for the customer&apos;s OK: not charged now
             </span>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-            <span style={{ fontSize: '11px', color: '#10b981', fontWeight: 600 }}>
-              💳 Card on File: Vaulted
-            </span>
-            <span style={{ fontSize: '11px', color: '#94a3b8' }}>
-              • Auto-charge of ${total.toFixed(2)} will settle upon finalize
-            </span>
-          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
-          {quoteErrors.map((err) => (
+          {[
+            ...quoteErrors,
+            ...(needsWeight ? ["Weigh the wash & fold laundry: the weight can't be 0 lbs."] : []),
+            ...(preview.error ? [(preview.error as Error).message] : []),
+          ].map((err) => (
             <span key={err} role="alert" style={{ fontSize: 'var(--text-xs)', color: '#fca5a5' }}>
               {err}
             </span>
@@ -594,7 +641,7 @@ export function IntakeTicketWorkspace({ order, onIntakeCompleted, onZoomPhoto }:
             size="lg"
             onClick={handleFinalizeIntake}
             isLoading={submitIntake.isPending}
-            disabled={submitIntake.isPending || isAlreadyFinalized || quoteErrors.length > 0}
+            disabled={submitIntake.isPending || !canFinalize}
           >
             {isAlreadyFinalized
               ? '✓ Intake Completed & Payment Settled'

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { Badge, Loader, Modal, Button } from '@/components/ui';
 import styles from './FinancialsLedger.module.css';
+import { garmentLabel } from '@/lib/order-labels';
 
 interface OrderItem {
   id: string;
@@ -370,7 +371,7 @@ export function FinancialsLedger() {
               )}
               {selectedReceipt.items.map((item, idx) => (
                 <div key={idx} className={styles.receiptItemRow}>
-                  <span>{item.quantity}x {item.garment_type}</span>
+                  <span>{item.quantity}x {garmentLabel(item.garment_type)}</span>
                   <strong>${Number(item.subtotal).toFixed(2)}</strong>
                 </div>
               ))}
