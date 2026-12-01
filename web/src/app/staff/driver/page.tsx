@@ -9,6 +9,7 @@ import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useUIStore } from '@/stores/ui-store';
 import { ROUTES } from '@/lib/constants';
 import { DriverStopCard } from '@/components/driver';
+import { TodaysRun } from '@/components/driver/TodaysRun';
 import styles from './page.module.css';
 import { prepareImageForUpload } from '@/lib/image-upload';
 import { texasDate } from '@/lib/texas-time';
@@ -17,7 +18,7 @@ import { deliveredOnDate, formatDeliveryDate } from '@/lib/order-progress';
 
 export default function DriverPage() {
   const [shift, setShift] = useState<string>('all');
-  const [viewFilter, setViewFilter] = useState<'all' | 'pickups' | 'deliveries'>('all');
+  const [viewFilter, setViewFilter] = useState<'run' | 'all' | 'pickups' | 'deliveries'>('run');
   const [pickupTab, setPickupTab] = useState<'to_pickup' | 'in_van' | 'picked_up'>('to_pickup');
   const [deliveryTab, setDeliveryTab] = useState<'to_deliver' | 'delivered'>('to_deliver');
   
@@ -48,6 +49,8 @@ export default function DriverPage() {
   const toDeliverCount = atPlant.length + readyAtPlant.length + (data?.deliveries || []).length;
   const deliveries = data?.deliveries || [];
   const delivered = todaysStops(data?.completed || [], deliveredOnDate, today, allDates).shown;
+  // The run is always today's, whatever the date toggle shows
+  const runPickups = todaysStops(data?.pickups || [], (o) => o.pickup_date, today, false).shown;
 
   const maxPhotos = selectedOrder?.type === 'pickup' ? 6 : 1;
 
@@ -228,6 +231,14 @@ export default function DriverPage() {
           <div className={styles.viewModeRow}>
             <button
               type="button"
+              className={`${styles.viewModeBtn} ${viewFilter === 'run' ? styles.viewModeBtnActive : ''}`}
+              onClick={() => setViewFilter('run')}
+            >
+              <span>🗺️ Today&apos;s Run</span>
+              <span className={styles.tabBadge}>{runPickups.length + deliveries.length}</span>
+            </button>
+            <button
+              type="button"
               className={`${styles.viewModeBtn} ${viewFilter === 'all' ? styles.viewModeBtnActive : ''}`}
               onClick={() => setViewFilter('all')}
             >
@@ -264,6 +275,14 @@ export default function DriverPage() {
 
           {isLoading ? (
             <Loader text="Loading live route stops..." />
+          ) : viewFilter === 'run' ? (
+            <TodaysRun
+              pickups={runPickups}
+              deliveries={deliveries}
+              onActionClick={setSelectedOrder}
+              onArrived={handleArrived}
+              isActionPending={driverAction.isPending}
+            />
           ) : (
             <div className={`${styles.tablesGrid} ${viewFilter === 'all' ? styles.tablesGridSideBySide : ''}`}>
               {/* ============================================================ */}
