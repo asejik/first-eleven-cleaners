@@ -84,7 +84,10 @@ describe('Handed to plant', () => {
 describe('Back from the plant', () => {
   it('puts the order in the van of the driver who finished the check', async () => {
     order.status = 'match_ready_check';
-    expect((await advance('out_for_delivery')).status).toBe(200);
+    expect((await advance('out_for_delivery')).status).toBe(400); // not sealed yet
+    expect(writes).toEqual([]);
+    expect((await advance('out_for_delivery', { sealed: true })).status).toBe(200);
+    expect(JSON.stringify(writes)).toContain('Sealed in the First Eleven bag at the plant');
     expect(orderWrite()).toMatchObject({ status: 'out_for_delivery', assigned_driver_id: 'staff-1' });
   });
 });

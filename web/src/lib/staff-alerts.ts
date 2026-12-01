@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sendSms } from '@/lib/messaging/contact';
 import { reportError } from '@/lib/error-reporting';
-import { texasDate } from '@/lib/texas-time';
+import { addDaysToDate, texasDate, texasDateTime, texasDayStartUtc } from '@/lib/texas-time';
 import { formatDeliveryDate } from '@/lib/order-progress';
 import { toE164 } from '@/lib/phone';
 import type { Json } from '@/types/database';
@@ -19,6 +19,14 @@ export interface StaffAlertSettings {
 }
 
 const SETTINGS_KEY = 'staff_alerts';
+/** No booking texts from 9 PM to 6 AM Dallas (client 2026-12-01): the morning text lists them */
+const QUIET_FROM_HOUR = 21;
+const QUIET_UNTIL_HOUR = 6;
+export function isQuietHour(now: Date): boolean {
+  const hour = Math.floor(texasDateTime(now).minutes / 60);
+  return hour >= QUIET_FROM_HOUR || hour < QUIET_UNTIL_HOUR;
+}
+
 /** Stops listed per section before "+N more", to keep the text readable */
 const MAX_LISTED = 15;
 const DELIVERY_STATUSES = ['picked_up', 'weighed_itemized', 'in_cleaning', 'match_ready_check', 'out_for_delivery'] as const;
@@ -71,8 +79,9 @@ function section(title: string, stops: Stop[]): string {
   return `${title} (${stops.length}):\n${lines.join('\n')}`;
 }
 
-export function morningStopsText(date: string, pickups: Stop[], deliveries: Stop[]): string {
-  return `First Eleven stops, ${formatDeliveryDate(date)}\n${section('Pickups', pickups)}\n${section('Deliveries', deliveries)}`;
+export function morningStopsText(date: string, pickups: Stop[], deliveries: Stop[], overnight: Stop[] = []): string {
+  const booked = overnight.length ? `\n${section('Booked overnight', overnight)}` : '';
+  return `First Eleven stops, ${formatDeliveryDate(date)}\n${section('Pickups', pickups)}\n${section('Deliveries', deliveries)}${booked}`;
 }
 
 async function textStaff(numbers: string[], body: string, source: string): Promise<number> {
@@ -86,7 +95,8 @@ async function textStaff(numbers: string[], body: string, source: string): Promi
 }
 
 /** The owner's text for a new booking. Never throws: a booking must not fail over an alert. */
-export async function alertNewBooking(supabase: AdminClient, orderId: string): Promise<void> {
+export async function alertNewBooking(supabase: AdminClient, orderId: string, now: Date = new Date()): Promise<void> {
+  if (isQuietHour(now)) return;
   try {
     const { ownerPhone } = await getStaffAlertSettings(supabase);
     if (!ownerPhone) return;
@@ -109,13 +119,17 @@ export async function sendMorningStops(supabase: AdminClient, now: Date = new Da
   const numbers = [settings.ownerPhone, settings.driverPhone].filter(Boolean);
   if (numbers.length === 0) return { sent: 0, pickups: 0, deliveries: 0 };
   const today = texasDate(now);
-  const [pickupRes, deliveryRes] = await Promise.all([
+  // Bookings made in the quiet hours, from 9 PM last night
+  const quietStart = new Date(Date.parse(texasDayStartUtc(addDaysToDate(today, -1))) + QUIET_FROM_HOUR * 3_600_000).toISOString();
+  const [pickupRes, deliveryRes, overnightRes] = await Promise.all([
     supabase.from('orders').select(STOP_FIELDS).eq('status', 'booked').eq('pickup_date', today).limit(200),
     supabase.from('orders').select(STOP_FIELDS).in('status', [...DELIVERY_STATUSES]).eq('delivery_date', today).limit(200),
+    supabase.from('orders').select(STOP_FIELDS).gte('created_at', quietStart).neq('status', 'cancelled').limit(200),
   ]);
-  if (pickupRes.error || deliveryRes.error) throw pickupRes.error || deliveryRes.error;
+  if (pickupRes.error || deliveryRes.error || overnightRes.error) throw pickupRes.error || deliveryRes.error || overnightRes.error;
   const pickups = (pickupRes.data || []).map((r) => toStop(r, r.pickup_window));
   const deliveries = (deliveryRes.data || []).map((r) => toStop(r, r.delivery_window));
-  const sent = await textStaff(numbers, morningStopsText(today, pickups, deliveries), 'staff-alerts/morning');
+  const overnight = (overnightRes.data || []).map((r) => toStop(r, r.pickup_window));
+  const sent = await textStaff(numbers, morningStopsText(today, pickups, deliveries, overnight), 'staff-alerts/morning');
   return { sent, pickups: pickups.length, deliveries: deliveries.length };
 }

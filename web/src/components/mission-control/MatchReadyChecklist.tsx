@@ -43,6 +43,7 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
   });
   const [busy, setBusy] = useState<string | null>(null);
   const { user } = useAuth();
+  const [sealed, setSealed] = useState(false);
   const router = useRouter();
   const [ticket, setTicket] = useState<string | null>(null);
 
@@ -87,7 +88,7 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
       const res = await fetch('/api/mission-control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'advance_stage', order_id: orderId, new_stage: newStage }),
+        body: JSON.stringify({ action: 'advance_stage', order_id: orderId, new_stage: newStage, ...(newStage === 'out_for_delivery' ? { sealed } : {}) }),
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || 'Not moved');
@@ -244,10 +245,14 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
                 ? `The owner overrode the check: ${order.match_ready_override_reason}`
                 : 'Locked until items 1-10 are ticked and the return photo is attached. The owner can override it from Mission Control.'}
           </p>
+          <label style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', color: '#ffffff', fontWeight: 700, fontSize: '14px' }}>
+            <input type="checkbox" checked={sealed} disabled={!summary.ready && !order.match_ready_override_reason} onChange={(e) => setSealed(e.target.checked)} />
+            Sealed in the First Eleven bag (after the inspection and return photo)
+          </label>
           <Button
             variant="primary"
             size="sm"
-            disabled={(!summary.ready && !order.match_ready_override_reason) || busy === 'out_for_delivery'}
+            disabled={!sealed || (!summary.ready && !order.match_ready_override_reason) || busy === 'out_for_delivery'}
             onClick={() => advance('out_for_delivery')}
           >
             Send Out for Delivery

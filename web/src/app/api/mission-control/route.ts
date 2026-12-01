@@ -296,6 +296,14 @@ export async function POST(request: Request) {
         }
       }
 
+      // Sealed at the plant (client 2026-12-01), after the inspection and return photo, so nothing
+      // is touched between the check and the door. Staff must confirm it; the owner's board move
+      // doesn't ask.
+      const sealed = new_stage === 'out_for_delivery' && body.sealed === true;
+      if (new_stage === 'out_for_delivery' && !sealed && !isAdmin) {
+        return NextResponse.json({ error: 'Seal the order in the First Eleven bag and confirm it first.' }, { status: 400 });
+      }
+
       // Keep "Mission Control" in the label: the driver manifest uses it to tell board moves from driver van loads
       const adminLabel = auth.customer?.full_name ? `Mission Control (${auth.customer.full_name})` : 'Mission Control Operator';
 
@@ -358,7 +366,9 @@ export async function POST(request: Request) {
           ? `Handed to plant: ticket ${plant.plant_ticket_number}, ${plant.plant_piece_count} pieces.${
               countMismatch(order.items, plant.plant_piece_count) ? ` [COUNT MISMATCH] Intake counted ${intakePieceCount(order.items)}.` : ''
             }`
-          : `Stage advanced to ${new_stage} via Mission Control Ops Board.`,
+          : sealed
+            ? 'Sealed in the First Eleven bag at the plant. Out for delivery.'
+            : `Stage advanced to ${new_stage} via Mission Control Ops Board.`,
         triggered_by: adminLabel,
       });
 

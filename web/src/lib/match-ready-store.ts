@@ -64,7 +64,7 @@ export async function setCheckItem(
     .upsert({ order_id: orderId, item, note, done_by: by, done_at: now.toISOString() }, { onConflict: 'order_id,item' });
 }
 
-/** Item 11: the driver delivered it sealed in the bag, with the delivery photo. */
+/** Item 11: ticks when the driver takes the delivery photo showing the seal. */
 export async function recordDoorCheck(supabase: AdminClient, orderId: string, by: string, now: Date = new Date()): Promise<void> {
   await supabase
     .from('match_ready_checks')

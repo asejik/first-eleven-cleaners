@@ -25,6 +25,8 @@ const fake = {
       eq: (c: string) => ((isPickup = isPickup || c === 'pickup_date'), b),
       in: () => b,
       limit: () => b,
+      gte: () => b,
+      neq: () => b,
       maybeSingle: async () =>
         table === 'app_settings'
           ? { data: settings ? { value: settings } : null, error: null }
@@ -43,6 +45,7 @@ import { alertNewBooking, sendMorningStops } from '@/lib/staff-alerts';
 import { GET as morningGET } from '@/app/api/cron/morning-stops/route';
 
 const db = fake as never;
+const noon = new Date('2026-12-02T18:00:00Z');
 beforeEach(() => {
   sendSms.mockClear();
   failOrders = false;
@@ -52,7 +55,7 @@ beforeEach(() => {
 
 describe('booking alert', () => {
   it('texts the owner only', async () => {
-    await alertNewBooking(db, 'o1');
+    await alertNewBooking(db, 'o1', noon);
     expect(sendSms).toHaveBeenCalledTimes(1);
     expect(sendSms.mock.calls[0][0]).toBe('+12145550100');
     expect(sendSms.mock.calls[0][1]).toContain('New pickup booked: Customer F1, Wed, Dec 2 AM, F1 Main St 75205. Est. $160.38');
@@ -60,11 +63,20 @@ describe('booking alert', () => {
 
   it('does nothing without a number, and never throws', async () => {
     settings = null;
-    await alertNewBooking(db, 'o1');
+    await alertNewBooking(db, 'o1', noon);
     expect(sendSms).not.toHaveBeenCalled();
     settings = { ownerPhone: '+12145550100' };
     failOrders = true;
-    await expect(alertNewBooking(db, 'o1')).resolves.toBeUndefined();
+    await expect(alertNewBooking(db, 'o1', noon)).resolves.toBeUndefined();
+  });
+});
+
+describe('quiet hours', () => {
+  it('holds booking texts from 9 PM to 6 AM Dallas', async () => {
+    for (const at of ['2026-12-02T03:00:00Z', '2026-12-02T11:59:00Z']) await alertNewBooking(db, 'o1', new Date(at)); // 9:00 PM, 5:59 AM
+    expect(sendSms).not.toHaveBeenCalled();
+    for (const at of ['2026-12-02T12:00:00Z', '2026-12-03T02:59:00Z']) await alertNewBooking(db, 'o1', new Date(at)); // 6:00 AM, 8:59 PM
+    expect(sendSms).toHaveBeenCalledTimes(2);
   });
 });
 

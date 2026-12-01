@@ -238,7 +238,7 @@ describe('Driver actions (PR-02)', () => {
       payment_status: 'charged',
       events: [{ status: 'out_for_delivery', triggered_by: 'Driver (Dana Driver [driver-1])' }],
     });
-    const res = await driver({ action: 'delivery_complete', photo_url: 'https://example.com/p.jpg', sealed: true });
+    const res = await driver({ action: 'delivery_complete', photo_url: 'https://example.com/p.jpg' });
     expect(res.status).toBe(200);
     expect(statusUpdates()[0].filters.status).toBe('out_for_delivery');
   });
@@ -293,14 +293,14 @@ describe('Intake pricing for wash & fold (PR-03)', () => {
   const itemInserts = () => writes.filter((w) => w.table === 'order_items' && w.op === 'insert');
 
   it('does not bill laundry on a "Both" order when no laundry was weighed', async () => {
-    orderFixture = order({ status: 'picked_up', order_type: 'mixed' });
+    orderFixture = order({ status: 'picked_up', order_type: 'mixed', total: 100 }); // not over the estimate
     const res = await intake({ weight_lbs: 0, dry_clean_items: [{ garment_type: 'shirt_blouse', quantity: 2 }] });
     expect(res.status).toBe(200);
     expect(orderUpdate()?.values.subtotal).toBe(17.98);
   });
 
   it('bills the 15 lb minimum when some laundry was weighed, and lists it on the receipt', async () => {
-    orderFixture = order({ status: 'picked_up', order_type: 'mixed' });
+    orderFixture = order({ status: 'picked_up', order_type: 'mixed', total: 100 }); // not over the estimate
     const res = await intake({ weight_lbs: 10, dry_clean_items: [{ garment_type: 'shirt_blouse', quantity: 2 }] });
     expect(res.status).toBe(200);
     expect(orderUpdate()?.values.subtotal).toBe(62.98);
@@ -337,7 +337,7 @@ describe('Driver proof photos (PR-06)', () => {
       payment_status: 'charged',
       events: [{ status: 'out_for_delivery', triggered_by: 'Driver (Dana Driver [driver-1])' }],
     });
-    const res = await driver({ action: 'delivery_complete', photo_url: 'data:image/jpeg;base64,AAAA', sealed: true });
+    const res = await driver({ action: 'delivery_complete', photo_url: 'data:image/jpeg;base64,AAAA' });
     expect(res.status).toBe(502);
     expect(statusUpdates()).toHaveLength(0);
   });
@@ -428,7 +428,7 @@ describe('Match-Ready Check gate (client 2026-10-14)', () => {
     orderFixture = order({ status: 'in_cleaning', payment_status: 'charged' });
     expect((await advance({ new_stage: 'match_ready_check' })).status).toBe(200);
     orderFixture = order({ status: 'match_ready_check', payment_status: 'charged' });
-    expect((await advance({ new_stage: 'out_for_delivery' })).status).toBe(200);
+    expect((await advance({ new_stage: 'out_for_delivery', sealed: true })).status).toBe(200);
     orderFixture = order({ status: 'out_for_delivery', payment_status: 'charged' });
     expect((await advance({ new_stage: 'delivered' })).status).toBe(403);
     orderFixture = order({ status: 'match_ready_check', payment_status: 'failed' });
@@ -437,16 +437,14 @@ describe('Match-Ready Check gate (client 2026-10-14)', () => {
     expect(override.status).toBe(403);
   });
 
-  it('the driver ticks item 11 (sealed in the bag) to deliver, and the text links the Passport', async () => {
+  it('the delivery photo ticks item 11 (sealed at the plant), and the text links the Passport', async () => {
     orderFixture = order({
       status: 'out_for_delivery',
       payment_status: 'charged',
       events: [{ status: 'out_for_delivery', triggered_by: 'Driver (Dana Driver [driver-1])' }],
     });
-    const unsealed = await driver({ action: 'delivery_complete', photo_url: 'https://example.com/p.jpg' });
-    expect(unsealed.status).toBe(400);
     expect(statusUpdates()).toHaveLength(0);
-    const res = await driver({ action: 'delivery_complete', photo_url: 'https://example.com/p.jpg', sealed: true });
+    const res = await driver({ action: 'delivery_complete', photo_url: 'https://example.com/p.jpg' });
     expect(res.status).toBe(200);
     expect(writes.find((w) => w.table === 'match_ready_checks' && w.values.item === 11)).toBeTruthy();
 
