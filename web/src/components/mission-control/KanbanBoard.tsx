@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import { Badge } from '@/components/ui';
 import { ORDER_STATUS_MAP, type OrderStatusKey } from '@/lib/constants';
 import type { Order } from '@/types';
+import { countMismatch, intakePieceCount } from '@/lib/plant-handover';
 import styles from '@/app/mission-control/page.module.css';
 import { texasDate } from '@/lib/texas-time';
 import { PaymentStateBadge } from './PaymentWatchlists';
@@ -223,6 +224,9 @@ export function KanbanBoard({
                         {(o.plant_ticket_number || o.match_ready_override_reason) && (
                           <p style={{ fontSize: 'var(--text-2xs)', color: '#cbd5e1', margin: '0 0 6px' }}>
                             {o.plant_ticket_number && <>🧾 Plant #{o.plant_ticket_number}</>}
+                            {countMismatch(o.items, o.plant_piece_count) && (
+                              <strong style={{ color: '#fde68a' }}> ⚠️ Count: plant {o.plant_piece_count}, intake {intakePieceCount(o.items)}</strong>
+                            )}
                             {o.plant_ticket_number && o.match_ready_override_reason && ' • '}
                             {o.match_ready_override_reason && <span title={o.match_ready_override_reason}>⚠️ Check overridden</span>}
                           </p>

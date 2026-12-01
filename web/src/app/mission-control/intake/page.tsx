@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { Suspense, useState, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { useIntakeQueue } from '@/hooks/useIntake';
 import { Button, Badge, Loader, Modal, RefreshButton, ButtonLink } from '@/components/ui';
@@ -8,10 +9,24 @@ import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useAuth } from '@/hooks/useAuth';
 import { ROUTES } from '@/lib/constants';
 import { IntakeTicketWorkspace, MatchReadyChecklist } from '@/components/mission-control';
+import { PlantHandover } from '@/components/mission-control/PlantHandover';
 import styles from './page.module.css';
 import { orderTypeLabel } from '@/lib/order-labels';
 
 export default function CentralIntakePage() {
+  return (
+    <Suspense fallback={<Loader fullScreen text="Loading plant intake queue..." />}>
+      <IntakeStation />
+    </Suspense>
+  );
+}
+
+function IntakeStation() {
+  // From the driver screen (client 2026-12-01): ?van=1 is "Arrived at plant" (one bag at a
+  // time), ?collect=<order> is "Collect from plant" (that order's Match-Ready Check)
+  const params = useSearchParams();
+  const vanMode = params.get('van') === '1';
+  const collectId = params.get('collect');
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const { data, isLoading, error, refetch } = useIntakeQueue();
@@ -20,14 +35,18 @@ export default function CentralIntakePage() {
   const todayIntakeCount = data?.todayIntakeCount || 0;
   // At the plant or back for the Match-Ready Check (client 2026-10-14)
   const matchReadyList = useMemo(() => data?.matchReady || [], [data?.matchReady]);
-  const [activeQueueTab, setActiveQueueTab] = useState<'queue' | 'history' | 'match_ready'>('queue');
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const handoverList = useMemo(() => data?.handover || [], [data?.handover]);
+  const [activeQueueTab, setActiveQueueTab] = useState<'queue' | 'handover' | 'history' | 'match_ready'>(collectId ? 'match_ready' : 'queue');
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(collectId);
 
   // Expanded Zoom Photo Modal
   const [zoomPhotoUrl, setZoomPhotoUrl] = useState<string | null>(null);
 
-  const displayList = activeQueueTab === 'queue' ? queue : activeQueueTab === 'match_ready' ? matchReadyList : intakeHistory;
-  const selectedOrder = displayList.find((o) => o.id === selectedOrderId) || displayList[0] || null;
+  const displayList =
+    activeQueueTab === 'queue' ? queue : activeQueueTab === 'handover' ? handoverList : activeQueueTab === 'match_ready' ? matchReadyList : intakeHistory;
+  // A chosen order is never swapped for another while its list reloads: forms save to what's shown
+  const selectedOrder = selectedOrderId ? displayList.find((o) => o.id === selectedOrderId) || null : displayList[0] || null;
+  const vanBags = queue.length + handoverList.length;
 
   return (
     <AuthGuard allowedRoles={['admin', 'intake_staff', 'driver']}>
@@ -78,7 +97,7 @@ export default function CentralIntakePage() {
           ) : (
             <div className={styles.workspaceGrid}>
               {/* Left Queue Column */}
-              <div className={styles.queueCol}>
+              <div className={styles.queueCol} style={vanMode ? { display: 'none' } : undefined}>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: 'var(--space-3)' }}>
                   <button
                     type="button"
@@ -97,6 +116,23 @@ export default function CentralIntakePage() {
                     }}
                   >
                     Queue ({queue.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveQueueTab('handover'); setSelectedOrderId(null); }}
+                    style={{
+                      flex: 1,
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-md)',
+                      fontSize: 'var(--text-xs)',
+                      fontWeight: 'bold',
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: activeQueueTab === 'handover' ? 'var(--color-gold)' : 'rgba(255,255,255,0.06)',
+                      color: activeQueueTab === 'handover' ? '#0f172a' : '#94a3b8',
+                    }}
+                  >
+                    To Plant ({handoverList.length})
                   </button>
                   <button
                     type="button"
@@ -137,10 +173,12 @@ export default function CentralIntakePage() {
                 </div>
 
                 <div className={styles.queueHeader}>
-                  <span>{activeQueueTab === 'queue' ? 'Awaiting Intake' : activeQueueTab === 'match_ready' ? 'At the Plant / In the Check' : 'Processed Intake'}</span>
+                  <span>{activeQueueTab === 'queue' ? 'Awaiting Intake' : activeQueueTab === 'handover' ? 'Hand to Plant' : activeQueueTab === 'match_ready' ? 'At the Plant / In the Check' : 'Processed Intake'}</span>
                   <Badge variant={activeQueueTab === 'history' ? 'delivered' : 'warning'}>
                     {activeQueueTab === 'queue'
                       ? `${queue.length} Ready`
+                      : activeQueueTab === 'handover'
+                        ? `${handoverList.length} Waiting`
                       : activeQueueTab === 'match_ready'
                         ? `${matchReadyList.filter((o) => o.status === 'match_ready_check').length} In Check`
                         : `${todayIntakeCount} Today`}
@@ -168,6 +206,8 @@ export default function CentralIntakePage() {
                     <p style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', lineHeight: '1.5' }}>
                       {activeQueueTab === 'queue'
                         ? 'No incoming bags awaiting intake. Bags will appear here as soon as drivers confirm pickup.'
+                        : activeQueueTab === 'handover'
+                          ? 'Nothing waiting to be handed to the plant.'
                         : activeQueueTab === 'match_ready'
                           ? 'No orders at the plant or waiting for their Match-Ready Check.'
                           : 'No orders processed through intake yet today.'}
@@ -203,12 +243,27 @@ export default function CentralIntakePage() {
               </div>
 
               {/* Right Active Workspace Column */}
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, ...(vanMode ? { gridColumn: '1 / -1' } : {}) }}>
+                {vanMode && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px', color: '#ffffff' }}>
+                    <strong>{vanBags === 0 ? 'All bags are with the plant.' : `At the plant: ${vanBags} bag${vanBags === 1 ? '' : 's'} left`}</strong>
+                    <span style={{ display: 'flex', gap: '8px' }}>
+                      {handoverList.length > 0 && activeQueueTab === 'queue' && (
+                        <Button variant="outlineGold" size="sm" onClick={() => { setActiveQueueTab('handover'); setSelectedOrderId(null); }}>
+                          Hand to plant ({handoverList.length})
+                        </Button>
+                      )}
+                      <ButtonLink href={ROUTES.staffDriver} variant="outlineLight" size="sm">Back to my route</ButtonLink>
+                    </span>
+                  </div>
+                )}
                 {error ? (
                   <div style={{ padding: '60px', textAlign: 'center', background: '#1e293b', borderRadius: 'var(--radius-2xl)', color: '#F87171' }}>
                     <strong style={{ display: 'block', fontSize: 'var(--text-base)', marginBottom: '8px' }}>Queue Authorization Blocked</strong>
                     {(error as Error).message}
                   </div>
+                ) : selectedOrder && activeQueueTab === 'handover' ? (
+                  <PlantHandover key={selectedOrder.id} order={selectedOrder} onDone={() => { setActiveQueueTab('queue'); setSelectedOrderId(null); }} />
                 ) : selectedOrder && activeQueueTab === 'match_ready' ? (
                   <div style={{ display: 'grid', gap: '12px' }}>
                     <div style={{ color: '#ffffff' }}>
@@ -223,8 +278,10 @@ export default function CentralIntakePage() {
                   <IntakeTicketWorkspace
                     key={selectedOrder.id}
                     order={selectedOrder}
-                    onIntakeCompleted={(newStatus) => {
-                      selectedOrder.status = newStatus;
+                    onIntakeCompleted={() => {
+                      // Next step for the same bag: hand it to the plant
+                      setActiveQueueTab('handover');
+                      setSelectedOrderId(selectedOrder.id);
                     }}
                     onZoomPhoto={(url) => setZoomPhotoUrl(url)}
                   />

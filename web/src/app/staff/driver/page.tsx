@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useDriverManifest, useDriverAction } from '@/hooks/useDriver';
-import { Button, Loader, Modal, RefreshButton } from '@/components/ui';
+import { Badge, Button, ButtonLink, Loader, Modal, RefreshButton } from '@/components/ui';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useUIStore } from '@/stores/ui-store';
 import { ROUTES } from '@/lib/constants';
@@ -46,6 +46,8 @@ export default function DriverPage() {
   const inVan = data?.picked_up_history || [];
   const pickedUpCompleted = todaysStops(data?.picked_up_completed || [], (o) => o.pickup_date, today, allDates).shown;
   const readyAtPlant = data?.ready_at_plant || [];
+  const atPlant = data?.at_plant || [];
+  const toDeliverCount = atPlant.length + readyAtPlant.length + (data?.deliveries || []).length;
   const deliveries = data?.deliveries || [];
   const delivered = todaysStops(data?.completed || [], deliveredOnDate, today, allDates).shown;
 
@@ -233,7 +235,7 @@ export default function DriverPage() {
               onClick={() => setViewFilter('deliveries')}
             >
               <span>🚚 Order Delivery</span>
-              <span className={styles.tabBadge}>{readyAtPlant.length + deliveries.length}</span>
+              <span className={styles.tabBadge}>{toDeliverCount}</span>
             </button>
           </div>
 
@@ -322,6 +324,9 @@ export default function DriverPage() {
                       </div>
                     ) : (
                       <div className={styles.stopsList}>
+                        <ButtonLink href={`${ROUTES.intake}?van=1`} variant="primary" size="lg" fullWidth>
+                          Arrived at plant
+                        </ButtonLink>
                         {inVan.map((order, idx) => (
                           <DriverStopCard
                             key={order.id}
@@ -378,7 +383,7 @@ export default function DriverPage() {
                       onClick={() => setDeliveryTab('to_deliver')}
                     >
                       <span>To Deliver</span>
-                      <span className={styles.tabBadge}>{readyAtPlant.length + deliveries.length}</span>
+                      <span className={styles.tabBadge}>{toDeliverCount}</span>
                     </button>
                     <button
                       type="button"
@@ -392,7 +397,7 @@ export default function DriverPage() {
 
                   {/* Delivery Content */}
                   {deliveryTab === 'to_deliver' ? (
-                    readyAtPlant.length === 0 && deliveries.length === 0 ? (
+                    toDeliverCount === 0 ? (
                       <div className={styles.emptyState}>
                         <span style={{ fontSize: 'var(--text-3xl)', display: 'block', marginBottom: '8px' }}>✨</span>
                         <h3>No Deliveries Ready</h3>
@@ -400,6 +405,32 @@ export default function DriverPage() {
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                        {atPlant.length > 0 && (
+                          <div>
+                            <h3 style={{ fontSize: 'var(--text-xs)', color: '#f59e0b', margin: '0 0 var(--space-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              At the plant ({atPlant.length})
+                            </h3>
+                            <div className={styles.stopsList}>
+                              {atPlant.map((order) => (
+                                <div key={order.id} className={styles.stopCard}>
+                                  <div className={styles.stopHead}>
+                                    <h2 className={styles.customerName}>{order.customer?.full_name || 'Customer'}</h2>
+                                    <Badge variant="cleaning">{formatDeliveryDate(order.delivery_date)}</Badge>
+                                  </div>
+                                  <p style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', margin: '0 0 var(--space-3)' }}>
+                                    #{order.order_number || order.id.slice(0, 8)}
+                                    {order.plant_ticket_number && ` · Plant ticket ${order.plant_ticket_number}`}
+                                    {order.plant_piece_count != null && ` · ${order.plant_piece_count} pieces`}
+                                  </p>
+                                  <ButtonLink href={`${ROUTES.intake}?collect=${order.id}`} variant="primary" size="md" fullWidth>
+                                    {order.status === 'match_ready_check' ? 'Finish the check' : 'Collect from plant'}
+                                  </ButtonLink>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {/* Step 1: Ready at Plant to Load */}
                         {readyAtPlant.length > 0 && (
                           <div>

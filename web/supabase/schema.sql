@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS orders (
   match_ready_override_by VARCHAR(255),
   match_ready_override_at TIMESTAMPTZ,
   plant_ticket_number VARCHAR(40), -- the plant's own ticket (20261014)
+  plant_piece_count INTEGER CONSTRAINT orders_plant_piece_count_check CHECK (plant_piece_count >= 0), -- (20261202)
   order_two_discount NUMERIC(10, 2) NOT NULL DEFAULT 0, -- automatic $10 off order two (20261015)
   -- rep_code (FK to reps) is added after reps (20261014)
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

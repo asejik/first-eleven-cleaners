@@ -1,5 +1,8 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/hooks/useAuth';
+import { ROUTES } from '@/lib/constants';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui';
@@ -39,6 +42,8 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
     },
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const { user } = useAuth();
+  const router = useRouter();
   const [ticket, setTicket] = useState<string | null>(null);
 
   const post = async (body: Record<string, unknown>, key: string) => {
@@ -87,7 +92,9 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || 'Not moved');
       addToast({ type: 'success', title: newStage === 'out_for_delivery' ? 'Out for Delivery' : 'Match-Ready Check started' });
-      await Promise.all([queryClient.invalidateQueries({ queryKey }), queryClient.invalidateQueries({ queryKey: ['intake_queue'] })]);
+      await Promise.all([queryKey, ['intake_queue'], ['driver_manifest']].map((key) => queryClient.invalidateQueries({ queryKey: key })));
+      // The driver goes back to the route, where the order is now a drop in their van
+      if (newStage === 'out_for_delivery' && user?.role === 'driver') router.push(ROUTES.staffDriver);
     } catch (err) {
       addToast({ type: 'error', title: 'Not moved', message: (err as Error).message });
     } finally {
@@ -140,9 +147,9 @@ export function MatchReadyChecklist({ orderId, phase }: { orderId: string; phase
 
       {phase === 'return' && atPlant && (
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <p style={{ ...small, flex: 1 }}>This order is at the plant. When it comes back, start its check.</p>
+          <p style={{ ...small, flex: 1 }}>This order is at the plant. When you collect it, start checks 6-10.</p>
           <Button variant="primary" size="sm" disabled={busy === 'match_ready_check'} onClick={() => advance('match_ready_check')}>
-            Back from the plant: start the check
+            Collect from plant
           </Button>
         </div>
       )}

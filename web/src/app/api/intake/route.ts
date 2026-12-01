@@ -84,7 +84,7 @@ export async function GET(request: Request) {
         photos:garment_photos(*)
       `;
     const todayStart = texasDayStartUtc(texasDate()); // Dallas calendar day (PR-13)
-    const [queueRes, historyRes, todayRes, matchReadyRes] = await Promise.all([
+    const [queueRes, historyRes, todayRes, matchReadyRes, handoverRes] = await Promise.all([
       supabase.from('orders').select(intakeSelect).eq('status', 'picked_up').order('created_at', { ascending: true }),
       supabase
         .from('orders')
@@ -104,6 +104,8 @@ export async function GET(request: Request) {
         .in('status', ['in_cleaning', 'match_ready_check'])
         .order('updated_at', { ascending: true })
         .limit(100),
+      // Weighed and waiting to be handed to the plant (client 2026-12-01), oldest first
+      supabase.from('orders').select(intakeSelect).eq('status', 'weighed_itemized').order('updated_at', { ascending: true }).limit(100),
     ]);
 
     if (queueRes.error || historyRes.error) {
@@ -123,8 +125,9 @@ export async function GET(request: Request) {
     const intakeHistory = (historyRes.data || []).filter((o) => isAdmin || Date.parse(o.updated_at) >= Date.parse(todayStart)).map(forStation);
     const todayIntakeCount = todayRes.count ?? 0;
     const matchReady = (matchReadyRes.data || []).map(forStation);
+    const handover = (handoverRes.data || []).map(forStation);
 
-    return NextResponse.json(await withSignedPhotoUrls({ queue, intakeHistory, todayIntakeCount, matchReady }));
+    return NextResponse.json(await withSignedPhotoUrls({ queue, intakeHistory, todayIntakeCount, matchReady, handover }));
   } catch (err) {
     console.error('Intake API error:', err);
     return NextResponse.json({ queue: [], intakeHistory: [], todayIntakeCount: 0 }, { status: 500 });

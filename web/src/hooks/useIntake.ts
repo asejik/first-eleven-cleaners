@@ -10,6 +10,8 @@ export interface IntakeQueueResponse {
   todayIntakeCount?: number;
   /** At the plant or back for the Match-Ready Check (client 2026-10-14) */
   matchReady?: Order[];
+  /** Weighed, waiting to be handed to the plant */
+  handover?: Order[];
 }
 
 export function useIntakeQueue() {
