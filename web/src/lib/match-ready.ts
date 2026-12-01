@@ -1,7 +1,8 @@
 /**
  * The Match-Ready Check (client 2026-10-14): the 11-point check as a real gate.
  * - Items 1-5: intake, when the bag comes in. Items 6-10: intake, when the order comes back
- *   from the plant (the 'match_ready_check' stage). Item 11: the driver, at the door.
+ *   from the plant (the 'match_ready_check' stage). The bag is then sealed at the plant
+ *   (client 2026-12-01); item 11 ticks when the driver takes the delivery photo showing the seal.
  * - Photos: anything found in pockets (item 2) and stains (item 3), when there are any; the
  *   return photo (item 10); the delivery photo (item 11). All go on the Garment Passport.
  * - An order leaves the check for Out for Delivery only once items 1-10 are ticked and the

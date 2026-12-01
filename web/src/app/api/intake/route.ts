@@ -420,7 +420,7 @@ export async function POST(request: Request) {
           total: finalTotal,
           trackingUrl: `${getAppBaseUrl()}/track/${order.id}`,
           customTitle: 'Your total is higher than the estimate',
-          customMessage: `First Eleven Cleaners: After counting order #${number}, the total is $${finalTotal.toFixed(2)} (estimate $${estimate.toFixed(2)}).${reason ? ` Note: ${reason.slice(0, 200)}` : ''} We'll charge your card on file now. Questions? Just reply. ${getAppBaseUrl()}/track/${order.id}`,
+          customMessage: `First Eleven Cleaners: After counting order #${number}, the total is $${finalTotal.toFixed(2)} (estimate $${estimate.toFixed(2)}).${reason ? ` Note: ${reason.slice(0, 200)}` : ' See the intake photo at the link.'} We'll charge your card on file now. Questions? Just reply. ${getAppBaseUrl()}/track/${order.id}`,
         })
         .catch((err: unknown) => {
           reportError('api/intake', err, { details: `Order ${number}: over-estimate message not sent` });

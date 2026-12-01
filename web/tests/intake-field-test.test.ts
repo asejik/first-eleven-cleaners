@@ -124,19 +124,23 @@ describe('over the estimate', () => {
     expect(JSON.stringify(dispatch.mock.calls[0])).toContain('More shirts than booked');
   });
 
-  it('is off until a threshold is set', async () => {
+  it("uses the client's 10% or $10 until the owner saves something else", async () => {
     threshold = null;
-    const body = await (await post({ preview: true, dry_clean_items: items })).json();
-    expect(body.over_estimate).toBe(false);
+    expect((await (await post({ preview: true, dry_clean_items: items })).json()).over_estimate).toBe(true);
+    threshold = { percent: null, dollars: null };
+    expect((await (await post({ preview: true, dry_clean_items: items })).json()).over_estimate).toBe(false);
   });
 });
 
 describe('threshold rule', () => {
-  it('trips on either the percentage or the dollars, only when strictly above', async () => {
+  it('allows whichever is more, and trips only strictly above it', async () => {
     const { isOverEstimate } = await import('@/lib/intake-threshold');
-    expect(isOverEstimate(100, 115, { percent: 15, dollars: null })).toBe(false);
+    const client = { percent: 10, dollars: 10 };
+    expect(isOverEstimate(50, 60, client)).toBe(false); // $10 is more than 10%
+    expect(isOverEstimate(50, 60.01, client)).toBe(true);
+    expect(isOverEstimate(200, 220, client)).toBe(false); // 10% is more than $10
+    expect(isOverEstimate(200, 220.01, client)).toBe(true);
     expect(isOverEstimate(100, 115.01, { percent: 15, dollars: null })).toBe(true);
-    expect(isOverEstimate(100, 121, { percent: 50, dollars: 20 })).toBe(true);
     expect(isOverEstimate(100, 500, { percent: null, dollars: null })).toBe(false);
     expect(isOverEstimate(100, 90, { percent: 0, dollars: 0 })).toBe(false);
   });

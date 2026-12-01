@@ -30,8 +30,6 @@ export default function DriverPage() {
   const [photoNote, setPhotoNote] = useState('');
   // A pickup may have several photos (client 2026-12-01); the other stops keep one
   const [photos, setPhotos] = useState<Array<{ file: File; preview: string }>>([]);
-  // Match-Ready item 11 at the door (client 2026-10-14)
-  const [sealed, setSealed] = useState(false);
   const isDelivery = selectedOrder?.type !== 'pickup' && selectedOrder?.type !== 'no_show';
   const [isUploading, setIsUploading] = useState(false);
 
@@ -70,7 +68,6 @@ export default function DriverPage() {
     setSelectedOrder(null);
     setPhotoNote('');
     setPhotos([]);
-    setSealed(false);
   };
 
   const handleExecuteAction = async () => {
@@ -117,7 +114,6 @@ export default function DriverPage() {
         order_id: selectedOrder.id,
         photo_url: finalPhotoUrls[0],
         ...(finalPhotoUrls.length > 1 ? { extra_photo_urls: finalPhotoUrls.slice(1) } : {}),
-        ...(actionType === 'delivery_complete' ? { sealed } : {}),
         notes:
           photoNote ||
           (selectedOrder.type === 'pickup' ? 'Contactless porch pickup verified' : selectedOrder.type === 'no_show' ? 'Bag not out at pickup' : 'Delivered to porch'),
@@ -596,10 +592,9 @@ export default function DriverPage() {
               </div>
 
               {isDelivery && (
-                <label style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', fontSize: 'var(--text-sm)', color: 'var(--color-navy)', fontWeight: 600 }}>
-                  <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} style={{ marginTop: '3px' }} />
-                  <span>11. Sealed in the First Eleven bag, delivery photo taken</span>
-                </label>
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-navy)', fontWeight: 600, margin: 0 }}>
+                  The photo must show the First Eleven seal on the bag.
+                </p>
               )}
 
               {photos.length === 0 && (
@@ -616,7 +611,7 @@ export default function DriverPage() {
                   variant="primary"
                   onClick={handleExecuteAction}
                   isLoading={driverAction.isPending || isUploading}
-                  disabled={driverAction.isPending || isUploading || photos.length === 0 || (isDelivery && !sealed)}
+                  disabled={driverAction.isPending || isUploading || photos.length === 0}
                 >
                   {isUploading ? 'Uploading & Securing...' : (selectedOrder?.type === 'pickup' ? 'Confirm Pickup & Send SMS' : selectedOrder?.type === 'no_show' ? 'Record No-Show & Tell Customer' : 'Complete Delivery & Send SMS')}
                 </Button>

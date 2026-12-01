@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "crons": [
-    { "path": "/api/cron/morning-stops", "schedule": "0 11 * * *" },
+    { "path": "/api/cron/morning-stops", "schedule": "30 11 * * *" },
+    { "path": "/api/cron/morning-stops", "schedule": "30 12 * * *" },
     { "path": "/api/cron/daily", "schedule": "0 14 * * *" },
     { "path": "/api/cron/route-check", "schedule": "0 22 * * *" }
   ]

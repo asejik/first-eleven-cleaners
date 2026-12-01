@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { verifyApiAuth } from '@/lib/supabase/auth-helpers';
-import { getIntakeThreshold, saveIntakeThreshold } from '@/lib/intake-threshold';
+import { DEFAULT_INTAKE_THRESHOLD, getIntakeThreshold, saveIntakeThreshold } from '@/lib/intake-threshold';
 import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api-errors';
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   try {
     const auth = await verifyApiAuth(['admin'], request);
     if (auth.errorResponse) return auth.errorResponse;
-    if (!isSupabaseConfigured()) return NextResponse.json({ percent: null, dollars: null });
+    if (!isSupabaseConfigured()) return NextResponse.json(DEFAULT_INTAKE_THRESHOLD);
     return NextResponse.json(await getIntakeThreshold(createAdminClient()));
   } catch (err: unknown) {
     return apiError('api/mission-control/intake-threshold', err, 500);

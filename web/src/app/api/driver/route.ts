@@ -359,7 +359,7 @@ export async function POST(request: Request) {
     if (auth.errorResponse) return auth.errorResponse;
 
     const body = await request.json();
-    const { action, order_id, photo_url, notes = '', sealed } = body;
+    const { action, order_id, photo_url, notes = '' } = body;
     const extraPhotos: unknown = body.extra_photo_urls ?? [];
     if (!Array.isArray(extraPhotos) || extraPhotos.length > MAX_EXTRA_PICKUP_PHOTOS || !extraPhotos.every((u) => typeof u === 'string' && u.trim())) {
       return NextResponse.json({ error: `Add up to ${MAX_EXTRA_PICKUP_PHOTOS + 1} pickup photos.` }, { status: 400 });
@@ -686,11 +686,6 @@ export async function POST(request: Request) {
         }
       }
 
-      // Match-Ready item 11 (client 2026-10-14): sealed in the First Eleven bag, with the photo
-      if (sealed !== true) {
-        return NextResponse.json({ error: 'Tick "Sealed in the First Eleven bag" before marking it delivered.' }, { status: 400 });
-      }
-
       // 1. Save the mandatory proof photo first: no photo, no status change (PR-06)
       const resolvedPhotoUrl = await resolveAndUploadPhotoUrl(photo_url, order.id, 'delivery_proof');
       if (!resolvedPhotoUrl) {
@@ -722,6 +717,7 @@ export async function POST(request: Request) {
         condition_notes: notes || 'Delivery drop-off proof',
         captured_by: driverLabel,
       });
+      // Match-Ready item 11: the bag was sealed at the plant; this photo shows the seal
       await recordDoorCheck(supabase, order.id, driverLabel);
 
       // 4. Dispatch SMS/WhatsApp: a link to the return photo and the Garment Passport, not a

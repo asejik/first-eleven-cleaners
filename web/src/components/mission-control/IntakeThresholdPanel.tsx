@@ -24,7 +24,7 @@ export function IntakeThresholdPanel() {
     <Card variant="bordered" padding="lg" style={{ background: '#0d1527', borderColor: '#1e293b' }}>
       <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff', margin: '0 0 4px' }}>⚖️ Final total above the estimate</h3>
       <p style={{ fontSize: '12px', color: '#94a3b8', margin: '0 0 12px' }}>
-        When intake&apos;s total is more than this above the customer&apos;s estimate, a note or photo is required and the customer is texted before the card is charged. Fill one or both (either one counts). Both blank turns this off.
+        When intake&apos;s total is more than this above the customer&apos;s estimate, a note or photo is required and the customer is texted before the card is charged. With both filled, whichever allows more applies (10% or $10: a $50 estimate allows $10, a $200 estimate allows $20). Both blank turns this off.
       </p>
       {data ? <ThresholdForm saved={data} /> : <p style={{ color: '#cbd5e1', margin: 0 }}>{error ? (error as Error).message : 'Loading…'}</p>}
     </Card>
