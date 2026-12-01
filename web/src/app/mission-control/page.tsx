@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMissionControl, useAdvanceOrderStage, useResolveClaim, usePaymentRecovery, overrideMatchReady } from '@/hooks/useMissionControl';
 import { useNotifications } from '@/hooks/useNotifications';
-import { Loader } from '@/components/ui';
+import { Button, Loader } from '@/components/ui';
+import { TodayHome } from '@/components/mission-control/TodayHome';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useUIStore } from '@/stores/ui-store';
 import { ORDER_STATUS_MAP, ROUTES, type OrderStatusKey } from '@/lib/constants';
@@ -46,7 +47,9 @@ const STAGES: OrderStatusKey[] = [
 ];
 
 export default function MissionControlPage() {
-  const [activeTab, setActiveTab] = useState<'pipeline' | 'financials' | 'roster' | 'claims' | 'dispatch' | 'express' | 'zones' | 'routine' | 'messages' | 'order_two'>('pipeline');
+  // Today is the owner's home; rules and message tests sit under Settings (client 2026-12-01)
+  const [activeTab, setActiveTab] = useState<'today' | 'pipeline' | 'financials' | 'roster' | 'claims' | 'dispatch' | 'routine' | 'order_two' | 'settings'>('today');
+  const [settingsView, setSettingsView] = useState<'express' | 'zones' | 'messages'>('express');
   const [pipelineSubView, setPipelineSubView] = useState<'board' | 'archive'>('board');
   const { data, isLoading, refetch } = useMissionControl();
   const advanceStage = useAdvanceOrderStage();
@@ -296,16 +299,15 @@ To send it out anyway, type the reason for the override (it is logged):`);
                 }}
               >
                 {[
+                  { id: 'today', label: '🏠 Today' },
                   { id: 'pipeline', label: '📋 Order Pipeline', count: orders.length },
                   { id: 'financials', label: '💳 Financials & Transactions' },
-                  { id: 'express', label: '⚡ 24-Hr Express Governance', count: orders.filter((o) => o.express_tier === 'express_24hr').length },
-                  { id: 'zones', label: '🗺️ Zone Minimums' },
                   { id: 'routine', label: '🔄 Routine Members' },
                   { id: 'roster', label: '🚐 Fleet & Staff Roster' },
                   { id: 'claims', label: '🛡️ Claims Queue', count: claims.length },
                   { id: 'dispatch', label: '📡 Messaging Dispatch' },
-                  { id: 'messages', label: '🧪 Message Tests' },
                   { id: 'order_two', label: '📈 Growth' },
+                  { id: 'settings', label: '⚙️ Settings' },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -343,6 +345,40 @@ To send it out anyway, type the reason for the override (it is logged):`);
                   </button>
                 ))}
               </div>
+
+              {activeTab === 'today' && (
+                <TodayHome
+                  orders={orders}
+                  claims={claims}
+                  onOpenBoard={() => { setPipelineSubView('board'); setActiveTab('pipeline'); }}
+                  onOpenClaims={() => setActiveTab('claims')}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <div style={{ display: 'grid', gap: '20px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {([
+                      ['express', '⚡ 24-Hr Express Governance'],
+                      ['zones', '🗺️ Zone Minimums'],
+                      ['messages', '🧪 Message Tests'],
+                    ] as const).map(([id, label]) => (
+                      <Button key={id} variant={settingsView === id ? 'primary' : 'outlineLight'} size="sm" aria-pressed={settingsView === id} onClick={() => setSettingsView(id)}>
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                  {settingsView === 'express' && <ExpressGovernance orders={orders} onRefresh={refetch} />}
+                  {settingsView === 'zones' && (
+                    <>
+                      <ZoneGovernance />
+                      <TierDownPanel />
+                    </>
+                  )}
+                  {/* A/B message tests (client 2026-10-14) */}
+                  {settingsView === 'messages' && <MessageTestsPanel />}
+                </div>
+              )}
 
               {activeTab === 'pipeline' && (
                 <div>
@@ -484,20 +520,6 @@ To send it out anyway, type the reason for the override (it is logged):`);
                 </div>
               )}
 
-              {activeTab === 'express' && (
-                <ExpressGovernance
-                  orders={orders}
-                  onRefresh={refetch}
-                />
-              )}
-
-              {activeTab === 'zones' && (
-                <div style={{ display: 'grid', gap: '20px' }}>
-                  <ZoneGovernance />
-                  <TierDownPanel />
-                </div>
-              )}
-
               {activeTab === 'routine' && (
                 <div style={{ display: 'grid', gap: '20px' }}>
                   <RoutineMembersPanel />
@@ -506,9 +528,6 @@ To send it out anyway, type the reason for the override (it is logged):`);
                   <RepPayoutsPanel />
                 </div>
               )}
-
-              {/* A/B message tests (client 2026-10-14) */}
-              {activeTab === 'messages' && <MessageTestsPanel />}
 
               {/* The van wrap, VAN-01 (client 2026-10-23), then the order-two rate (client 2026-10-14) */}
               {activeTab === 'order_two' && (

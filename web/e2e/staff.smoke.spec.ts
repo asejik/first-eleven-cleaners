@@ -19,6 +19,11 @@ test.describe('Staff tools', () => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control');
     await expect(page.getByRole('heading', { name: 'Mission Control Ops' })).toBeVisible();
+    // Today is the home screen; rules and message tests are under Settings (client 2026-12-01)
+    // The tabs appear once the board data has loaded
+    await expect(page.getByRole('heading', { name: /Needs action/ })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: /Settings/ }).click();
+    await page.getByRole('button', { name: /Zone Minimums/ }).click();
     await expect(page.getByRole('button', { name: /B2B Accounts/ })).toHaveCount(0);
     await page.getByRole('button', { name: /Messaging Dispatch/ }).click();
     await expect(page.getByRole('heading', { name: /Message Log/ })).toBeVisible();
