@@ -1,3 +1,4 @@
+import { alertNewBooking } from '@/lib/staff-alerts';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { createAdminClient } from '@/lib/supabase/admin';
 import type { Json } from '@/types/database';
@@ -251,6 +252,7 @@ export async function createRoutinePickups(supabase: AdminClient, coverage: Cove
         .eq('next_pickup_date', m.next_pickup_date as string);
       if (made.replay) continue;
       result.created += 1;
+      await alertNewBooking(supabase, made.order.id);
       if (!made.hasCard) {
         reportError('routine/pickup', `Routine ${m.id}: pickup ${made.order.order_number} has no card on file`, { alert: true, details: 'Intake will need to take payment.' });
       }

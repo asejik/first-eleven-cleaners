@@ -222,6 +222,7 @@ describe('Daily job route', () => {
   it('is scheduled daily in vercel.json', () => {
     const vercel = JSON.parse(readFileSync(join(__dirname, '..', 'vercel.json'), 'utf8'));
     expect(vercel.crons).toEqual([
+      { path: '/api/cron/morning-stops', schedule: '0 11 * * *' },
       { path: '/api/cron/daily', schedule: '0 14 * * *' },
       // Client 2026-10-08: Zone 5 routes are confirmed Monday by 6 PM (5 PM Dallas in summer, 4 PM in winter)
       { path: '/api/cron/route-check', schedule: '0 22 * * *' },
