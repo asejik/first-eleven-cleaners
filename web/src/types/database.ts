@@ -1027,6 +1027,7 @@ export type Database = {
           created_by: string | null;
           created_at: string;
           deactivated_at: string | null;
+          login_customer_id: string | null;
         };
         Insert: {
           code: string;
@@ -1037,6 +1038,7 @@ export type Database = {
           created_by?: string | null;
           created_at?: string;
           deactivated_at?: string | null;
+          login_customer_id?: string | null;
         };
         Update: {
           code?: string;
@@ -1047,8 +1049,17 @@ export type Database = {
           created_by?: string | null;
           created_at?: string;
           deactivated_at?: string | null;
+          login_customer_id?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'reps_login_customer_id_fkey';
+            columns: ['login_customer_id'];
+            isOneToOne: false;
+            referencedRelation: 'customers';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       marketing_events: {
         Row: {

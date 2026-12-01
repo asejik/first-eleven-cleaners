@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Modal, Button, Input } from '@/components/ui';
 import { useUpdateStaff } from '@/hooks/useStaff';
 import { useUIStore } from '@/stores/ui-store';
-import type { StaffMember } from '@/types';
+import type { StaffMember, StaffRole } from '@/types';
 import styles from './StaffRoster.module.css';
 
 interface EditStaffModalProps {
@@ -34,8 +34,8 @@ export function EditStaffModal({ staff, onClose }: EditStaffModalProps) {
 function EditStaffForm({ staff, onClose }: { staff: StaffMember; onClose: () => void }) {
   const [fullName, setFullName] = useState(staff.full_name);
   const [phone, setPhone] = useState(staff.phone);
-  const [role, setRole] = useState<'driver' | 'intake_staff'>(
-    staff.role === 'intake_staff' ? 'intake_staff' : 'driver'
+  const [role, setRole] = useState<StaffRole>(
+    staff.role === 'admin' ? 'driver' : staff.role
   );
   const [newPassword, setNewPassword] = useState('');
   const [showPasswordReset, setShowPasswordReset] = useState(false);
@@ -52,7 +52,7 @@ function EditStaffForm({ staff, onClose }: { staff: StaffMember; onClose: () => 
       const updates: {
         full_name: string;
         phone: string;
-        role?: 'driver' | 'intake_staff';
+        role?: StaffRole;
         password?: string;
       } = {
         full_name: fullName.trim(),
@@ -129,10 +129,11 @@ function EditStaffForm({ staff, onClose }: { staff: StaffMember; onClose: () => 
           <select
             className={styles.select}
             value={role}
-            onChange={(e) => setRole(e.target.value as 'driver' | 'intake_staff')}
+            onChange={(e) => setRole(e.target.value as StaffRole)}
           >
-            <option value="driver">🚐 Delivery Driver (Fleet & Route Manifest)</option>
+            <option value="driver">🚐 Delivery Driver (Route & Intake)</option>
             <option value="intake_staff">⚖️ Plant Intake Specialist (Weigh-in & Tagging)</option>
+            <option value="rep">🪪 Field Rep (own code, sign-ups and payout)</option>
           </select>
         </div>
       )}

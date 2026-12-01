@@ -76,6 +76,25 @@ export function MobileNav() {
     );
   }
 
+  // The driver has two screens: the route and intake (client 2026-12-01). A rep has one page.
+  if (isMounted && user?.role === 'driver') {
+    const isIntake = pathname.startsWith('/mission-control/intake');
+    const isDriver = pathname.startsWith('/staff/driver');
+    return (
+      <nav className={styles.nav} aria-label="Driver Navigation Bar">
+        <Link href={ROUTES.staffDriver} className={`${styles.item} ${isDriver ? styles.itemActive : ''}`} aria-current={isDriver ? 'page' : undefined}>
+          <Truck className={styles.icon} size={20} strokeWidth={isDriver ? 2.2 : 1.7} />
+          <span className={styles.label}>Driver</span>
+        </Link>
+        <Link href={ROUTES.intake} className={`${styles.item} ${isIntake ? styles.itemActive : ''}`} aria-current={isIntake ? 'page' : undefined}>
+          <Scale className={styles.icon} size={20} strokeWidth={isIntake ? 2.2 : 1.7} />
+          <span className={styles.label}>Intake</span>
+        </Link>
+      </nav>
+    );
+  }
+  if (isMounted && (user?.role === 'rep' || user?.role === 'intake_staff')) return null;
+
   // Customer or Guest Navigation
   const isHome = pathname === '/';
   const isBook = pathname.startsWith('/book');

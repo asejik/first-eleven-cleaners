@@ -12,7 +12,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 
 export async function GET(request: Request) {
-  const auth = await verifyApiAuth(['admin', 'driver', 'intake_staff'], request);
+  // The message log carries customer names and phones: the owner only (client 2026-12-01)
+  const auth = await verifyApiAuth(['admin'], request);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { searchParams } = new URL(request.url);

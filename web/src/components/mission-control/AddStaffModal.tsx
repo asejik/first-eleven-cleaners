@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Modal, Button, Input } from '@/components/ui';
 import { useCreateStaff } from '@/hooks/useStaff';
 import { useUIStore } from '@/stores/ui-store';
+import type { StaffRole } from '@/types';
 import styles from './StaffRoster.module.css';
 
 interface AddStaffModalProps {
@@ -24,7 +25,7 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<'driver' | 'intake_staff'>('driver');
+  const [role, setRole] = useState<StaffRole>('driver');
   const [password, setPassword] = useState(generatePassword());
   const [createdCredentials, setCreatedCredentials] = useState<{ email: string; pass: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -186,10 +187,11 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
             <select
               className={styles.select}
               value={role}
-              onChange={(e) => setRole(e.target.value as 'driver' | 'intake_staff')}
+              onChange={(e) => setRole(e.target.value as StaffRole)}
             >
-              <option value="driver">🚐 Delivery Driver (Fleet & Route Manifest)</option>
+              <option value="driver">🚐 Delivery Driver (Route & Intake)</option>
               <option value="intake_staff">⚖️ Plant Intake Specialist (Weigh-in & Tagging)</option>
+              <option value="rep">🪪 Field Rep (own code, sign-ups and payout)</option>
             </select>
           </div>
 

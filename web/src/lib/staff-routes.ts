@@ -1,7 +1,9 @@
-import type { UserRole } from '@/types';
+import type { StaffRole, UserRole } from '@/types';
+
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = { driver: 'Driver', intake_staff: 'Intake Specialist', rep: 'Field Rep' };
 
 /** Staff-only areas (Mission Control, intake, driver), where customer chrome is hidden (P05 AR-17). */
-const STAFF_PREFIXES = ['/mission-control', '/staff', '/admin', '/driver'];
+const STAFF_PREFIXES = ['/mission-control', '/staff', '/admin', '/driver', '/rep'];
 
 export function isStaffRoute(pathname: string): boolean {
   return STAFF_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -14,11 +16,13 @@ export function isStaffRoute(pathname: string): boolean {
  * prefix first.
  */
 const STAFF_PAGE_ROLES: ReadonlyArray<readonly [string, readonly UserRole[]]> = [
-  ['/mission-control/intake', ['admin', 'intake_staff']],
+  ['/mission-control/intake', ['admin', 'intake_staff', 'driver']],
   ['/mission-control', ['admin']],
   ['/admin', ['admin']],
   ['/staff', ['admin', 'driver']],
   ['/driver', ['admin', 'driver']],
+  // A rep (or a driver with a referral-card code) sees only their own codes
+  ['/rep', ['admin', 'rep', 'driver']],
 ];
 
 /** The roles allowed on a staff page, or null for any other page. */

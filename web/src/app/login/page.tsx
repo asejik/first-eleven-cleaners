@@ -55,6 +55,8 @@ export default function LoginPage() {
         router.push(ROUTES.staffDriver);
       } else if (res.role === 'intake_staff' || email.includes('intake@')) {
         router.push(ROUTES.intake);
+      } else if (res.role === 'rep') {
+        router.push(ROUTES.rep);
       } else {
         router.push(ROUTES.dashboard);
       }

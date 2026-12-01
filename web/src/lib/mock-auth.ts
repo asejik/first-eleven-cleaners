@@ -10,7 +10,7 @@ const AUTH_TTL_MS = 4 * 60 * 1000; // 4-minute TTL cache
  * Email addresses and user-editable metadata never grant a role.
  */
 export function determineRole(_email: string, _metaRole?: string, dbRole?: string): UserRole {
-  if (dbRole && ['admin', 'driver', 'intake_staff', 'customer'].includes(dbRole)) {
+  if (dbRole && ['admin', 'driver', 'intake_staff', 'rep', 'customer'].includes(dbRole)) {
     return dbRole as UserRole;
   }
   return 'customer';
@@ -25,6 +25,7 @@ function mockRoleForEmail(email: string): UserRole {
   if (clean === 'admin@firstelevencleaners.com') return 'admin';
   if (clean === 'driver@firstelevencleaners.com') return 'driver';
   if (clean === 'intake@firstelevencleaners.com') return 'intake_staff';
+  if (clean === 'rep@firstelevencleaners.com') return 'rep';
   return 'customer';
 }
 

@@ -45,6 +45,8 @@ export function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
         ? { label: 'Go to Driver App', href: ROUTES.staffDriver }
         : userRole === 'intake_staff'
         ? { label: 'Go to Central Intake', href: ROUTES.intake }
+        : userRole === 'rep'
+        ? { label: 'Go to My Rep Page', href: ROUTES.rep }
         : userRole === 'admin'
         ? { label: 'Go to Mission Control', href: ROUTES.missionControl }
         : { label: 'Go to Customer Portal', href: ROUTES.dashboard };

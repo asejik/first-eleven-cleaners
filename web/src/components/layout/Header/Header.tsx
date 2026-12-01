@@ -39,6 +39,12 @@ export function Header() {
     homeHref = ROUTES.staffDriver;
     navLinks = [
       { href: ROUTES.staffDriver, label: 'Fleet Route Manifest', icon: Truck },
+      { href: ROUTES.intake, label: 'Intake', icon: Scale },
+    ];
+  } else if (isAuth && role === 'rep') {
+    homeHref = ROUTES.rep;
+    navLinks = [
+      { href: ROUTES.rep, label: 'My Rep Page', icon: User },
     ];
   } else if (isAuth && role === 'intake_staff') {
     homeHref = ROUTES.intake;
@@ -118,6 +124,10 @@ export function Header() {
               ) : role === 'intake_staff' ? (
                 <Badge variant="info" size="md">
                   <Icon icon={Scale} /> {user?.full_name || 'Intake Specialist'}
+                </Badge>
+              ) : role === 'rep' ? (
+                <Badge variant="info" size="md">
+                  <Icon icon={User} /> {user?.full_name || 'Rep'}
                 </Badge>
               ) : role === 'admin' ? (
                 // The name links to Profile, where it can be changed (client review 2026-10-20)

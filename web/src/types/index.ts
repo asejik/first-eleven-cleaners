@@ -5,7 +5,9 @@
 import type { OrderStatusKey, ServiceTypeKey, ZoneConfig } from '@/lib/constants';
 
 // --- User Roles ---
-export type UserRole = 'customer' | 'driver' | 'intake_staff' | 'admin' | 'staff';
+export type UserRole = 'customer' | 'driver' | 'intake_staff' | 'rep' | 'admin' | 'staff';
+/** Roles the owner can give a staff login */
+export type StaffRole = 'driver' | 'intake_staff' | 'rep';
 
 // --- Customer ---
 export interface Customer {
@@ -31,7 +33,7 @@ export interface StaffMember {
   email: string;
   phone: string;
   full_name: string;
-  role: 'admin' | 'driver' | 'intake_staff';
+  role: 'admin' | StaffRole;
   is_active: boolean;
   created_at: string;
   last_sign_in_at?: string | null;
@@ -41,14 +43,14 @@ export interface CreateStaffPayload {
   full_name: string;
   email: string;
   phone: string;
-  role: 'driver' | 'intake_staff';
+  role: StaffRole;
   password?: string;
 }
 
 export interface UpdateStaffPayload {
   full_name?: string;
   phone?: string;
-  role?: 'driver' | 'intake_staff';
+  role?: StaffRole;
   is_active?: boolean;
   password?: string;
 }

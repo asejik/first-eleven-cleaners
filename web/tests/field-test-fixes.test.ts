@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { garmentLabel, orderTypeLabel, publicActor, isCharged } from '@/lib/order-labels';
+import { garmentLabel, orderTypeLabel, publicActor, publicPhotographer, isCharged } from '@/lib/order-labels';
 import { todaysStops } from '@/lib/driver-today';
 
 // Client field test 2026-12-01
@@ -15,6 +15,9 @@ describe('plain words', () => {
     expect(publicActor('Driver (Lydia Painting (Plant Director) [7dd611ed-afa0])')).toBe('First Eleven driver');
     expect(publicActor('Central Intake (Jane Doe)')).toBe('First Eleven intake team');
     expect(publicActor('Customer (Web Booking)')).toBe('Customer (Web Booking)');
+    expect(publicActor('Square Web Payments (Intake Auto-Charge, Jane Doe)')).toBe('Card payment');
+    expect(publicPhotographer('Jane Doe')).toBe('First Eleven team');
+    expect(publicPhotographer('Customer (Web Booking)')).toBe('Customer (Web Booking)');
   });
 
   it('calls a total charged only once the card is charged', () => {

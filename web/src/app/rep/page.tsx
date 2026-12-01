@@ -1,0 +1,119 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import { AuthGuard } from '@/components/auth/AuthGuard';
+import { Loader } from '@/components/ui';
+import { formatDeliveryDate } from '@/lib/order-progress';
+import { texasDate } from '@/lib/texas-time';
+import styles from './page.module.css';
+
+interface RepData {
+  codes: Array<{ code: string; kind: string; active: boolean }>;
+  signups: Array<{ first_name: string; code: string; signed_up_at: string | null; verified: boolean }>;
+  weeks: Array<{
+    week: string;
+    weekEnd: string;
+    rows: Array<{ code: string; signups: number; verified: number; startingXi: number[]; amount: number }>;
+    total: number;
+  }>;
+}
+
+function RepDashboard() {
+  const { data, isLoading, error } = useQuery<RepData>({
+    queryKey: ['rep_page'],
+    queryFn: async () => {
+      const res = await fetch('/api/rep');
+      if (!res.ok) throw new Error('Could not load your page. Please try again.');
+      return res.json();
+    },
+  });
+
+  if (isLoading) return <Loader text="Loading your sign-ups..." />;
+  if (error || !data) return <p className={styles.muted} role="alert">{(error as Error)?.message}</p>;
+  if (data.codes.length === 0) {
+    return <p className={styles.muted}>No rep code is linked to your login yet. Ask the office to link it.</p>;
+  }
+
+  return (
+    <>
+      <p className={styles.muted}>
+        Your code{data.codes.length > 1 ? 's' : ''}: {data.codes.map((c) => `${c.code}${c.active ? '' : ' (switched off)'}`).join(', ')}
+      </p>
+      {data.weeks.map((w, i) => (
+        <section key={w.week} className={styles.card}>
+          <h2>
+            {i === 0 ? 'This week so far' : 'Last week'}: ${w.total.toFixed(2)}
+          </h2>
+          <p className={styles.muted}>
+            {formatDeliveryDate(w.week)} to {formatDeliveryDate(w.weekEnd)}
+          </p>
+          {w.rows.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Sign-ups</th>
+                  <th>Verified first orders</th>
+                  <th>Payout</th>
+                </tr>
+              </thead>
+              <tbody>
+                {w.rows.map((r) => (
+                  <tr key={r.code}>
+                    <td>{r.code}</td>
+                    <td>{r.signups}</td>
+                    <td>
+                      {r.verified}
+                      {r.startingXi.length > 0 && ` (Starting XI #${r.startingXi.join(', #')})`}
+                    </td>
+                    <td>${r.amount.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      ))}
+      <section className={styles.card}>
+        <h2>Sign-ups ({data.signups.length})</h2>
+        {data.signups.length === 0 ? (
+          <p className={styles.muted}>No sign-ups on your code yet.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>First name</th>
+                <th>Code</th>
+                <th>Signed up</th>
+                <th>First order</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.signups.map((s, i) => (
+                <tr key={i}>
+                  <td>{s.first_name}</td>
+                  <td>{s.code}</td>
+                  <td>{s.signed_up_at ? formatDeliveryDate(texasDate(s.signed_up_at)) : ''}</td>
+                  <td>{s.verified ? 'Verified' : 'Not yet'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}
+
+export default function RepPage() {
+  return (
+    <AuthGuard allowedRoles={['admin', 'rep', 'driver']}>
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <h1 className={styles.title}>My Rep Page</h1>
+          <RepDashboard />
+        </div>
+      </div>
+    </AuthGuard>
+  );
+}

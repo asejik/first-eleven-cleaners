@@ -179,6 +179,26 @@ describe('verifyApiAuth role resolution (SEC-02)', () => {
     expect(result.customer?.role).toBe('driver');
   });
 
+  // Client 2026-12-01: the driver runs intake; no financials; a rep sees only their own page
+  it('lets a driver into intake but never admin routes', async () => {
+    signInAs('driver.person@example.com', 'driver');
+    expect((await verifyApiAuth(['intake_staff', 'admin'])).errorResponse).toBeUndefined();
+    expect((await verifyApiAuth(['admin'])).errorResponse?.status).toBe(403);
+  });
+
+  it('keeps a rep out of intake, driver and admin routes', async () => {
+    signInAs('rep.person@example.com', 'rep');
+    expect((await verifyApiAuth(['admin', 'rep', 'driver'])).errorResponse).toBeUndefined();
+    for (const roles of [['admin'], ['intake_staff', 'admin'], ['driver', 'admin']] as const) {
+      expect((await verifyApiAuth([...roles])).errorResponse?.status).toBe(403);
+    }
+  });
+
+  it('keeps intake staff off the driver routes', async () => {
+    signInAs('intake@firstelevencleaners.com', 'intake_staff');
+    expect((await verifyApiAuth(['driver', 'admin'])).errorResponse?.status).toBe(403);
+  });
+
   it('allows admin on admin routes when the database role is admin', async () => {
     signInAs('owner@example.com', 'admin');
     const result = await verifyApiAuth(['admin']);

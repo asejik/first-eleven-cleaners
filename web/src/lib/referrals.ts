@@ -155,7 +155,7 @@ export async function previewCreditForOrder(supabase: AdminClient, customerId: s
  * Uses the customer's credit on an order being charged at intake: returns how much to take
  * off. Recorded once per order (a unique index guards a second use).
  */
-export async function applyCreditToOrder(supabase: AdminClient, customerId: string, orderId: string, total: number): Promise<number> {
+export async function applyCreditToOrder(supabase: AdminClient, customerId: string, orderId: string, total: number, by = 'Intake'): Promise<number> {
   const used = await creditUsedOnOrder(supabase, orderId);
   if (used !== null) return used;
   const apply = Math.min(await creditBalance(supabase, customerId), Math.max(0, total));
@@ -166,7 +166,7 @@ export async function applyCreditToOrder(supabase: AdminClient, customerId: stri
     reason: 'used',
     order_id: orderId,
     note: 'Used on this order at intake',
-    created_by: 'Intake',
+    created_by: by,
   });
   if (error) return 0;
   return apply;
