@@ -147,6 +147,12 @@ export function Footer() {
             <span className={styles.cert}>DBE</span>
           </div>
         </div>
+
+        <p className={styles.credit}>
+          Website developed by
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG */}
+          <img src="/asejik-logo-on-dark.svg" alt="Asejik" height={28} loading="lazy" />
+        </p>
       </div>
     </footer>
   );
