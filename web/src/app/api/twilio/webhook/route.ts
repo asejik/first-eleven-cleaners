@@ -1,3 +1,4 @@
+import { bookByText, changeByText } from '@/lib/text-booking';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -222,7 +223,15 @@ export async function POST(req: Request) {
     // PICKUP, from the van wrap (client 2026-10-23): the booking link at once, no staff needed.
     // Recorded for the VAN-01 report by a hash of the number; a known customer's log gets both sides.
     if (isPickupKeyword(trimmedBody)) {
-      const reply = pickupReply(getAppBaseUrl());
+      // A known customer is booked straight away (client 2026-12-02); anyone else gets the link
+      let booked: Awaited<ReturnType<typeof bookByText>> = null;
+      if (adminSupabase && senderE164 && !isWhatsApp) {
+        booked = await bookByText(adminSupabase, senderE164, messageSid || crypto.randomUUID()).catch((err) => {
+          reportError('twilio/text-booking', err, { alert: true, details: 'A PICKUP text could not be booked; the link was sent' });
+          return null;
+        });
+      }
+      const reply = booked?.reply ?? pickupReply(getAppBaseUrl());
       if (adminSupabase && senderE164) {
         try {
           await recordMarketingEvent(adminSupabase, { channel: 'text', event: 'text_in', visitorId: phoneVisitorId(senderE164) });
@@ -233,10 +242,11 @@ export async function POST(req: Request) {
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();
-          if (known) {
+          const customerId = booked?.customerId ?? known?.id;
+          if (customerId) {
             await logMessages(adminSupabase, [
-              { customerId: known.id, channel: 'sms', direction: 'inbound', body: trimmedBody, externalId: messageSid || null, from, to, createdAt: new Date().toISOString() },
-              { customerId: known.id, channel: 'sms', direction: 'outbound', body: reply, mode: 'pickup_reply', from: to, to: from, createdAt: new Date(Date.now() + 500).toISOString() },
+              { customerId, orderId: booked?.orderId, channel: 'sms', direction: 'inbound', body: trimmedBody, externalId: messageSid || null, from, to, createdAt: new Date().toISOString() },
+              { customerId, orderId: booked?.orderId, channel: 'sms', direction: 'outbound', body: reply, mode: 'pickup_reply', from: to, to: from, createdAt: new Date(Date.now() + 500).toISOString() },
             ]);
           }
         } catch (pickupErr) {
@@ -244,6 +254,23 @@ export async function POST(req: Request) {
         }
       }
       return createTwimlResponse(reply);
+    }
+
+    // CHANGE: moves a pickup booked by text; with none, the concierge answers
+    if (/^CHANGE$/i.test(upperMsg) && adminSupabase && senderE164) {
+      try {
+        const changed = await changeByText(adminSupabase, senderE164);
+        if (changed) {
+          await logMessages(adminSupabase, [
+            { customerId: changed.customerId, orderId: changed.orderId, channel: 'sms', direction: 'inbound', body: trimmedBody, externalId: messageSid || null, from, to, createdAt: new Date().toISOString() },
+            { customerId: changed.customerId, orderId: changed.orderId, channel: 'sms', direction: 'outbound', body: changed.reply, mode: 'change_reply', from: to, to: from, createdAt: new Date(Date.now() + 500).toISOString() },
+          ]);
+          return createTwimlResponse(changed.reply);
+        }
+      } catch (changeErr) {
+        reportError('twilio/change', changeErr, { alert: true, details: 'A CHANGE reply could not move the pickup' });
+        return createTwimlResponse('First Eleven Cleaners: We could not move your pickup just now. Please call (682) 200-0039.');
+      }
     }
 
     // SKIP: acts on what our last text to them was about (a Routine reminder, a Zone 5 run,

@@ -5,6 +5,7 @@ import { getAppBaseUrl } from '@/lib/constants';
 import { shortRunDate } from '@/lib/zone5-messages';
 import { MEMBERSHIP_FIELDS, skipAutoPickup, upcomingAutoPickup } from '@/lib/routine-store';
 import { weekdayName, ROUTINE_PATH, type RoutineMembership } from '@/lib/routine';
+import { TEXT_BOOKING_NOTE } from '@/lib/text-booking';
 import {
   assessLateCancel,
   applyLateCancelFee,
@@ -33,8 +34,8 @@ export const SKIP_NOTHING_REPLY = 'First Eleven Cleaners: We could not find an u
 export const LATE_SKIP_CONFIRM_MINUTES = 15;
 const LATE_SKIP_WARNED = 'Late SKIP warned';
 
-type SkipOrder = LateCancelOrder & { status: string; hold_payment_id?: string | null; hold_status?: string | null };
-const SKIP_ORDER_FIELDS = `${LATE_CANCEL_ORDER_FIELDS}, status, hold_payment_id, hold_status`;
+type SkipOrder = LateCancelOrder & { notes?: string | null; status: string; hold_payment_id?: string | null; hold_status?: string | null };
+const SKIP_ORDER_FIELDS = `${LATE_CANCEL_ORDER_FIELDS}, status, hold_payment_id, hold_status, notes`;
 
 /** Did we explain the fee for this pickup in the last 15 minutes (so this SKIP confirms it)? */
 async function lateSkipConfirmed(supabase: AdminClient, orderId: string, now: Date): Promise<boolean> {
@@ -86,8 +87,9 @@ async function skipRoutineOrder(supabase: AdminClient, membership: RoutineMember
       : `First Eleven Cleaners: Done, your ${day} pickup is skipped.${feeSentence(outcome)} Your Routine carries on as usual.`;
 }
 
-/** Cancels a Zone 5 pickup (asking first when it's late). */
+/** Cancels a Zone 5 pickup, or one booked by text (asking first when it's late). */
 async function leaveZone5Run(supabase: AdminClient, order: SkipOrder, now: Date): Promise<string> {
+  const byText = Boolean(order.notes?.startsWith(TEXT_BOOKING_NOTE));
   const lateFee = await assessLateCancel(supabase, order, now);
   if (lateFee.late && !(await lateSkipConfirmed(supabase, order.id, now))) return warnLateSkip(supabase, order.id, lateFee, now);
 
@@ -102,13 +104,14 @@ async function leaveZone5Run(supabase: AdminClient, order: SkipOrder, now: Date)
   await supabase.from('order_events').insert({
     order_id: order.id,
     status: 'cancelled',
-    note: 'Extended Reach pickup cancelled by the customer (replied SKIP).',
+    note: byText ? 'Pickup cancelled by the customer (replied SKIP).' : 'Extended Reach pickup cancelled by the customer (replied SKIP).',
     triggered_by: 'Customer (SMS)',
     timestamp: new Date().toISOString(),
   });
   await releaseOrderHold(supabase, order, 'pickup skipped by the customer by text');
   const outcome = await applyLateCancelFee(supabase, order, lateFee, 'Customer (SMS)', now);
-  return `First Eleven Cleaners: Done. Your Extended Reach pickup on Wed ${shortRunDate(order.pickup_date)} is cancelled.${feeSentence(outcome)} Book again anytime: ${getAppBaseUrl()}/book`;
+  const what = byText ? `pickup on ${weekdayName(order.pickup_date).slice(0, 3)} ${shortRunDate(order.pickup_date)}` : `Extended Reach pickup on Wed ${shortRunDate(order.pickup_date)}`;
+  return `First Eleven Cleaners: Done. Your ${what} is cancelled.${feeSentence(outcome)} Book again anytime: ${getAppBaseUrl()}/book`;
 }
 
 /** The order our last text to these customers was about, when SKIP means something for it. */
@@ -151,7 +154,8 @@ export async function handleSkipReply(supabase: AdminClient, phoneE164: string, 
       if (reply) return { reply, orderId: texted.id, customerId: texted.customer_id };
     }
   }
-  if (texted?.extended_reach_band) {
+  // A pickup booked by text (client 2026-12-02)
+  if (texted?.extended_reach_band || texted?.notes?.startsWith(TEXT_BOOKING_NOTE)) {
     return { reply: await leaveZone5Run(supabase, texted, now), orderId: texted.id, customerId: texted.customer_id };
   }
 

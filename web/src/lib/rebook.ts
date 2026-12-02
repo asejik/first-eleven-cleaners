@@ -119,7 +119,14 @@ const ORDER_FIELDS =
   'id, customer_id, address_id, status, pickup_date, pickup_window, order_type, weight_lbs, zone_id, extended_reach_band, square_customer_id, square_card_id, items:order_items(garment_type, service_type, quantity), address:addresses(street, unit, city, zip)';
 
 /** What one tap would book, or why it can't. */
-export async function planRebook(supabase: AdminClient, orderId: string, coverage: Coverage, now: Date = new Date()): Promise<PlanResult> {
+/** A booking by text picks its own window (lib/text-booking.ts). */
+export interface RebookSlot {
+  date: string;
+  window: string;
+  idempotencyKey: string;
+}
+
+export async function planRebook(supabase: AdminClient, orderId: string, coverage: Coverage, now: Date = new Date(), slot?: RebookSlot): Promise<PlanResult> {
   const { data: order } = await supabase.from('orders').select(ORDER_FIELDS).eq('id', orderId).maybeSingle();
   if (!order || order.status === 'cancelled') return { ok: false, reason: 'not_found' };
   if (await getOpenMembership(supabase, order.customer_id)) return { ok: false, reason: 'member' };
@@ -132,7 +139,9 @@ export async function planRebook(supabase: AdminClient, orderId: string, coverag
     ? rebookDate(order.pickup_date, { zone5FirstRun: earliestExtendedReachRun(today, coverage.extendedReach) })
     : rebookDate(order.pickup_date, { now });
   if (date) date = nextZoneRouteDay(zone, date, coverage);
-  if (!date || !validateSchedule({ pickupDate: date, pickupWindow: order.pickup_window, tier: 'standard', openBeyondWindow: band ? date : null }, now).ok) {
+  if (slot) date = slot.date;
+  const window = slot?.window ?? order.pickup_window;
+  if (!date || !validateSchedule({ pickupDate: date, pickupWindow: window, tier: 'standard', openBeyondWindow: band ? date : null }, now).ok) {
     return { ok: false, reason: 'no_date' };
   }
 
@@ -163,8 +172,8 @@ export async function planRebook(supabase: AdminClient, orderId: string, coverag
       customerId: order.customer_id,
       date,
       dateLabel: formatLongDate(date),
-      window: order.pickup_window,
-      windowLabel: windowText(order.pickup_window),
+      window,
+      windowLabel: windowText(window),
       address: address ? `${address.street}${address.unit ? `, ${address.unit}` : ''}, ${address.city} ${address.zip}` : '',
       items,
       weightLbs,
@@ -186,11 +195,11 @@ export type BookResult =
   | { ok: false; reason: RebookFallback };
 
 /** Books the plan: create_booking (the same rules and window cap as any booking), on the card on file. */
-export async function bookRebook(supabase: AdminClient, orderId: string, coverage: Coverage, now: Date = new Date()): Promise<BookResult> {
-  const planned = await planRebook(supabase, orderId, coverage, now);
+export async function bookRebook(supabase: AdminClient, orderId: string, coverage: Coverage, now: Date = new Date(), slot?: RebookSlot): Promise<BookResult> {
+  const planned = await planRebook(supabase, orderId, coverage, now, slot);
   if (!planned.ok) return planned;
   const plan = planned.plan;
-  if (plan.alreadyBooked) return { ok: true, order: plan.alreadyBooked, replay: true, plan };
+  if (plan.alreadyBooked && !slot) return { ok: true, order: plan.alreadyBooked, replay: true, plan };
 
   const { data: last } = await supabase.from('orders').select(ORDER_FIELDS).eq('id', orderId).maybeSingle();
   if (!last) return { ok: false, reason: 'not_found' };
@@ -208,7 +217,7 @@ export async function bookRebook(supabase: AdminClient, orderId: string, coverag
 
   const { data, error } = await supabase.rpc('create_booking', {
     p: {
-      idempotency_key: rebookIdempotencyKey(orderId, plan.date),
+      idempotency_key: slot?.idempotencyKey ?? rebookIdempotencyKey(orderId, plan.date),
       window_capacity: windowCapacity(await getBookingWindowSettings(supabase)),
       express_capacity: 0,
       reserve_promo: false,
@@ -243,7 +252,7 @@ export async function bookRebook(supabase: AdminClient, orderId: string, coverag
         extended_reach_band: band?.id ?? null,
         extended_reach_fee: reachFee,
         frequency: 'one_time',
-        notes: `One-tap rebook of the order picked up ${last.pickup_date}`,
+        notes: slot ? `Booked by text, from the order picked up ${last.pickup_date}` : `One-tap rebook of the order picked up ${last.pickup_date}`,
       },
       items: computed.itemizedList.map((item) => ({
         garment_type: item.garment_type,
@@ -255,7 +264,9 @@ export async function bookRebook(supabase: AdminClient, orderId: string, coverag
         details: (item.details ?? null) as Json,
         quote_status: item.quote_status ?? 'none',
       })),
-      event: { note: `Booked with one tap from the delivered text, for ${plan.date} (${plan.windowLabel})`, triggered_by: 'Customer (one-tap rebook)' },
+      event: slot
+        ? { note: `Booked by text for ${plan.date} (${plan.windowLabel})`, triggered_by: 'Customer (SMS)' }
+        : { note: `Booked with one tap from the delivered text, for ${plan.date} (${plan.windowLabel})`, triggered_by: 'Customer (one-tap rebook)' },
     },
   });
   const result = data as { ok: boolean; replay?: boolean; error?: string; order?: { id: string; order_number: string } } | null;
@@ -267,6 +278,7 @@ export async function bookRebook(supabase: AdminClient, orderId: string, coverag
     // A booking within 7 days of a tested message counts for its version (client 2026-10-14)
     await recordBookingForMessages(supabase, last.customer_id, result.order.id, now);
     if (plan.orderTwoDiscount > 0) await supabase.from('orders').update({ order_two_discount: plan.orderTwoDiscount }).eq('id', result.order.id);
+    if (slot) return { ok: true, order: result.order, replay: false, plan };
     const { data: customer } = await supabase.from('customers').select('full_name, phone, email').eq('id', last.customer_id).maybeSingle();
     await notifyOrderCustomer(
       { id: result.order.id, order_number: result.order.order_number, customer },

@@ -10,6 +10,7 @@ const writes: Array<{ table: string; op: string; values: Row; filters: Row }> = 
 let customers: Row[] = [];
 let nextOrder: Row | null = null;
 let stillBooked = true;
+let lastText: Row | null = null;
 const fake = {
   from: (table: string) => {
     let op = 'select';
@@ -24,7 +25,7 @@ const fake = {
       gte: () => b,
       order: () => b,
       limit: () => b,
-      maybeSingle: async () => ({ data: table === 'orders' ? nextOrder : null, error: null }),
+      maybeSingle: async () => ({ data: table === 'orders' ? nextOrder : table === 'messages' ? lastText : null, error: null }),
       then: (resolve: (r: unknown) => unknown) =>
         Promise.resolve({
           error: null,
@@ -54,6 +55,7 @@ beforeEach(() => {
   customers = [{ id: 'c1' }];
   nextOrder = { id: 'o1', order_number: 'F11-1', pickup_date: '2026-11-04', hold_payment_id: null, hold_status: 'scheduled' };
   stillBooked = true;
+  lastText = null;
   releaseOrderHold.mockClear();
   // The webhook reads the real clock: pin it so the Nov 4 pickup stays upcoming
   vi.useFakeTimers({ toFake: ['Date'], now });
@@ -107,5 +109,16 @@ describe('STOP', () => {
   it('opts the number out of the waitlist texts too', async () => {
     await inbound('STOP');
     expect(writes).toContainEqual(expect.objectContaining({ table: 'waitlist', op: 'update', values: { sms_consent: false }, filters: { phone: '+12145550100' } }));
+  });
+});
+
+describe('SKIP on a pickup booked by text', () => {
+  it('cancels it and releases the hold', async () => {
+    lastText = { order_id: 'o1' };
+    nextOrder = { ...nextOrder, status: 'booked', notes: 'Booked by text, from the order picked up 2026-10-01' };
+    const reply = await skipNextZone5Pickup(fake as never, '+12145550100', now);
+    expect(reply).toContain('Your pickup on Wed Nov 4 is cancelled');
+    expect(writes.some((w) => w.table === 'orders' && w.values.status === 'cancelled')).toBe(true);
+    expect(releaseOrderHold).toHaveBeenCalled();
   });
 });
