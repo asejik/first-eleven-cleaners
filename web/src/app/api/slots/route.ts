@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { PICKUP_WINDOWS, EXPRESS_DAILY_SLOT_CAP } from '@/lib/constants';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { DEFAULT_BOOKING_WINDOWS, getBookingWindowSettings, stopsInWindow, windowCapacity } from '@/lib/booking-windows';
+import { isWindowClosed } from '@/lib/schedule';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -33,23 +35,15 @@ export async function GET(request: Request) {
   const isSupabaseConfigured =
     Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
     !process.env.NEXT_PUBLIC_SUPABASE_URL?.includes('your-project');
+  let settings = DEFAULT_BOOKING_WINDOWS;
 
   if (isSupabaseConfigured) {
     try {
       const supabase = createAdminClient();
-      const [{ count: morningCount }, { count: eveningCount }, { count: expressCount }] = await Promise.all([
-        supabase
-          .from('orders')
-          .select('id', { count: 'exact', head: true })
-          .eq('pickup_date', dateParam)
-          .eq('pickup_window', 'morning')
-          .neq('status', 'cancelled'),
-        supabase
-          .from('orders')
-          .select('id', { count: 'exact', head: true })
-          .eq('pickup_date', dateParam)
-          .eq('pickup_window', 'evening')
-          .neq('status', 'cancelled'),
+      const [saved, morning, evening, { count: expressCount }] = await Promise.all([
+        getBookingWindowSettings(supabase),
+        stopsInWindow(supabase, dateParam, 'morning'),
+        stopsInWindow(supabase, dateParam, 'evening'),
         supabase
           .from('orders')
           .select('id', { count: 'exact', head: true })
@@ -57,9 +51,9 @@ export async function GET(request: Request) {
           .eq('express_tier', 'express_24hr')
           .neq('status', 'cancelled'),
       ]);
-
-      bookedMap.morning = morningCount ?? 0;
-      bookedMap.evening = eveningCount ?? 0;
+      settings = saved;
+      bookedMap.morning = morning;
+      bookedMap.evening = evening;
       bookedMap.express = expressCount ?? 0;
     } catch {
       // Fallback cleanly to 0 if database read fails
@@ -69,8 +63,8 @@ export async function GET(request: Request) {
   // Return available morning and evening slots
   const slots = PICKUP_WINDOWS.map((window) => {
     const booked = bookedMap[window.id] ?? 0;
-    const capacity = 25;
-    const isAvailable = booked < capacity;
+    const capacity = windowCapacity(settings);
+    const isAvailable = booked < capacity && !isWindowClosed(dateParam, window.id, new Date(), settings.closeMinutes);
 
     return {
       id: `${dateParam}-${window.id}`,

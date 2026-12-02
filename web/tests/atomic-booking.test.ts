@@ -136,7 +136,7 @@ describe('A booking is all-or-nothing (PR-10)', () => {
     expect(res.status).toBe(200);
     expect(state.rpcCalls).toHaveLength(1);
     const p = state.rpcCalls[0].args.p as Row;
-    expect(p).toMatchObject({ idempotency_key: KEY, window_capacity: 25, reserve_promo: false });
+    expect(p).toMatchObject({ idempotency_key: KEY, window_capacity: 8, reserve_promo: false });
     expect((p.items as Row[]).length).toBeGreaterThan(0);
     expect((p.event as Row).triggered_by).toBe('Customer (Web Booking)');
   });

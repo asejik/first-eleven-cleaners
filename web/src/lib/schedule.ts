@@ -1,10 +1,11 @@
 import { texasDateTime, addDaysToDate, dayOfWeek } from '@/lib/texas-time';
+import { PICKUP_WINDOWS } from '@/lib/constants';
 
 /**
  * Pickup scheduling rules (P03 PR-12), in Dallas time. Shared by the booking screen (to
  * show the earliest dates) and /api/bookings (which enforces them).
  *
- * - Standard: at least 2 days' notice; never Sunday. Saturday pickups are allowed.
+ * - Standard: same day while a window is open (client 2026-12-02); never Sunday. Saturday pickups are allowed.
  * - 24-Hour Express: Mon-Thu morning pickups only (the plant is closed on weekends, so a
  *   Friday pickup can't be delivered Saturday morning). Booked before 7:00 AM on an Express
  *   day: this morning; before 9:00 PM: tomorrow morning; after 9:00 PM: the day after.
@@ -16,10 +17,23 @@ import { texasDateTime, addDaysToDate, dayOfWeek } from '@/lib/texas-time';
  */
 export type ScheduleTier = 'standard' | 'express_24hr';
 
-const STANDARD_NOTICE_DAYS = 2;
+/** A window takes same-day bookings until this long before it ends (client 2026-12-02; Settings). */
+export const DEFAULT_CLOSE_MINUTES = 90;
+
+/** Minutes past midnight when a window ends: '10:00 AM' -> 600. */
+function windowEndMinutes(windowId: string): number {
+  const [time, half] = (PICKUP_WINDOWS.find((w) => w.id === windowId) ?? PICKUP_WINDOWS[0]).end.split(' ');
+  const [h, m] = time.split(':').map(Number);
+  return ((h % 12) + (half === 'PM' ? 12 : 0)) * 60 + m;
+}
+
+/** Can a pickup on this date still be booked into this window? */
+export function isWindowClosed(date: string, windowId: string, now: Date = new Date(), closeMinutes = DEFAULT_CLOSE_MINUTES): boolean {
+  const tx = texasDateTime(now);
+  if (date !== tx.date) return date < tx.date;
+  return tx.minutes >= windowEndMinutes(windowId) - closeMinutes;
+}
 export const BOOKING_DAYS_AHEAD = 14;
-/** Bookings per pickup window per day (new bookings; a Routine member's standing stop always fits) */
-export const BOOKING_WINDOW_CAPACITY = 25;
 /** Founding 111 (client 2026-10-11): founders book one day further ahead than everyone else */
 export const FOUNDER_HEAD_START_DAYS = 1;
 const EXPRESS_SAME_DAY_CUTOFF_MIN = 7 * 60;
@@ -65,7 +79,7 @@ export function isSaturdayPickup(pickupDate: string): boolean {
 }
 
 /** Earliest date (YYYY-MM-DD, Dallas) a pickup of this tier can be booked for. */
-export function earliestPickupDate(tier: ScheduleTier, now: Date = new Date()): string {
+export function earliestPickupDate(tier: ScheduleTier, now: Date = new Date(), closeMinutes = DEFAULT_CLOSE_MINUTES): string {
   const { date: today, minutes } = texasDateTime(now);
 
   if (tier === 'express_24hr') {
@@ -78,7 +92,8 @@ export function earliestPickupDate(tier: ScheduleTier, now: Date = new Date()): 
     return date;
   }
 
-  let date = addDaysToDate(today, STANDARD_NOTICE_DAYS);
+  // Today while the evening window is still open (client 2026-12-02)
+  let date = isWindowClosed(today, 'evening', now, closeMinutes) ? addDaysToDate(today, 1) : today;
   if (dayOfWeek(date) === 0) date = addDaysToDate(date, 1);
   return date;
 }
@@ -97,7 +112,9 @@ export function validateSchedule(
     tier,
     extraDaysAhead = 0,
     openBeyondWindow,
+    closeMinutes = DEFAULT_CLOSE_MINUTES,
   }: {
+    closeMinutes?: number;
     pickupDate: string;
     pickupWindow: string;
     tier: ScheduleTier;
@@ -132,15 +149,18 @@ export function validateSchedule(
     }
   }
 
-  const earliest = earliestPickupDate(tier, now);
+  const earliest = earliestPickupDate(tier, now, closeMinutes);
   if (pickupDate < earliest) {
     return {
       ok: false,
       error:
         tier === 'express_24hr'
           ? `The earliest 24-Hour Express pickup available now is ${earliest}.`
-          : `Standard pickups need two days' notice. The earliest available date is ${earliest}.`,
+          : `The earliest pickup available now is ${earliest}.`,
     };
+  }
+  if (tier === 'standard' && isWindowClosed(pickupDate, pickupWindow, now, closeMinutes)) {
+    return { ok: false, error: "That window is closed for today. Please choose a later one." };
   }
   return { ok: true };
 }

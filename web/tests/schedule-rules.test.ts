@@ -29,9 +29,20 @@ const MON_2130 = at('2026-10-06T02:30:00Z');
 const FRI_2200 = at('2026-10-10T03:00:00Z'); // Friday 2026-10-09, 10 PM
 
 describe('Earliest pickup dates (PR-12)', () => {
-  it('standard pickups need two days of notice and skip Sunday', () => {
-    expect(earliestPickupDate('standard', MON_0800)).toBe('2026-10-07');
-    expect(earliestPickupDate('standard', at('2026-10-09T15:00:00Z'))).toBe('2026-10-12'); // Fri → Sun → Mon
+  it('standard pickups can be today until the evening window closes, never Sunday', () => {
+    expect(earliestPickupDate('standard', MON_0800)).toBe('2026-10-05');
+    expect(earliestPickupDate('standard', at('2026-10-05T23:29:00Z'))).toBe('2026-10-05'); // 6:29 PM
+    expect(earliestPickupDate('standard', at('2026-10-05T23:30:00Z'))).toBe('2026-10-06'); // 6:30 PM
+    expect(earliestPickupDate('standard', at('2026-10-11T02:00:00Z'))).toBe('2026-10-12'); // Sat night → Mon
+  });
+
+  it('closes each window 90 minutes before it ends, or as Settings says', () => {
+    const today = (pickupWindow: string, iso: string, closeMinutes?: number) =>
+      validateSchedule({ pickupDate: '2026-10-05', pickupWindow, tier: 'standard', closeMinutes }, at(iso)).ok;
+    expect(today('morning', '2026-10-05T13:29:00Z')).toBe(true); // 8:29 AM
+    expect(today('morning', '2026-10-05T13:30:00Z')).toBe(false);
+    expect(today('evening', '2026-10-05T13:30:00Z')).toBe(true);
+    expect(today('morning', '2026-10-05T13:30:00Z', 30)).toBe(true);
   });
 
   it('Express follows the 7 AM and 9 PM cutoffs on weekdays', () => {
@@ -43,7 +54,7 @@ describe('Earliest pickup dates (PR-12)', () => {
 
   it('uses Dallas time even when the server clock is UTC', () => {
     // 02:30 UTC Tuesday is still Monday 9:30 PM in Dallas
-    expect(earliestPickupDate('standard', MON_2130)).toBe('2026-10-07');
+    expect(earliestPickupDate('standard', MON_2130)).toBe('2026-10-06');
   });
 });
 
@@ -55,7 +66,7 @@ describe('validateSchedule (PR-12)', () => {
   });
 
   it('rejects malformed, past, too-soon, Sunday and far-future dates', () => {
-    for (const pickupDate of ['10/08/2026', '2026-13-01', '2026-10-02', '2026-10-06', '2026-10-11', '2027-03-01']) {
+    for (const pickupDate of ['10/08/2026', '2026-13-01', '2026-10-02', '2026-10-04', '2026-10-11', '2027-03-01']) {
       expect(ok(validateSchedule({ pickupDate, pickupWindow: 'morning', tier: 'standard' }, MON_0800))).toBe(false);
     }
   });
@@ -103,8 +114,9 @@ describe('Booking API enforces the schedule (PR-12)', () => {
       })
     );
 
-  it('refuses a standard pickup for tomorrow', async () => {
-    expect((await book({ pickup_date: '2026-10-06', pickup_window: 'morning', express_tier: 'standard' })).status).toBe(400);
+  it('refuses a window that has closed for today', async () => {
+    vi.setSystemTime(at('2026-10-05T14:00:00Z')); // 9:00 AM Dallas
+    expect((await book({ pickup_date: '2026-10-05', pickup_window: 'morning', express_tier: 'standard' })).status).toBe(400);
   });
 
   it('refuses Express on a Saturday and in the evening window', async () => {

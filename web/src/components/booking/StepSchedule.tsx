@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { CalendarCheck, CalendarDays, Info, Repeat, ShieldCheck, Sunrise, Sunset, Timer, TriangleAlert, Truck, Zap } from 'lucide-react';
 import { Card, Input, Badge, Button, Icon } from '@/components/ui';
 import type { ZoneConfig } from '@/lib/constants';
+import { texasDate } from '@/lib/texas-time';
 import { isExpressPickupDay, isSaturdayPickup, SATURDAY_PICKUP_NOTICE } from '@/lib/schedule';
 import { dispatchThresholdMessage, type ExtendedReachQuote } from '@/lib/coverage';
 import Link from 'next/link';
@@ -34,7 +36,7 @@ interface StepScheduleProps {
   setRoutineTermsAccepted: (val: boolean) => void;
   /** Already in the Routine: this is an extra one-time pickup */
   isRoutineMember: boolean;
-  slotData: { is_available?: boolean; reason?: string } | undefined;
+  slotData: { is_available?: boolean; reason?: string; slots?: Array<{ window: string; is_available: boolean }> } | undefined;
   getMinPickupDate: (tier?: 'standard' | 'express_24hr') => string;
   /** The last date open for booking: 14 days ahead, a Founding member 15 (client 2026-10-11) */
   maxPickupDate: string;
@@ -93,6 +95,13 @@ export function StepSchedule({
   const isExpressDay = Boolean(pickupDate) && isExpressPickupDay(pickupDate);
   const runFor = (date: string) => extendedReach?.runs.find((r) => r.date === date);
   const selectedRun = runFor(pickupDate);
+  // Daily zones show the chosen window with a "Change" link (client 2026-12-02); route-day zones
+  // always list their dates
+  const [changing, setChanging] = useState(false);
+  const slots = slotData?.slots ?? [];
+  const windowOpen = (id: string) => slots.find((s) => s.window === id)?.is_available !== false;
+  const showPickers = changing || Boolean(routeDates?.length) || expressTier !== 'standard' || !windowOpen(pickupWindow);
+  const isToday = pickupDate === texasDate();
   return (
     <Card variant="bordered" padding="lg" className={styles.flowCard}>
       <h1 className={styles.cardTitle}>When Should We Pick Up?</h1>
@@ -101,7 +110,20 @@ export function StepSchedule({
       </p>
 
       <div className={styles.scheduleBox}>
-        {routeDates && routeDates.length > 0 ? (
+        {pickupDate && windowOpen(pickupWindow) && (
+          <p role="status" style={{ margin: '0 0 var(--space-3)', fontSize: 'var(--text-lg)', color: 'var(--color-navy)' }}>
+            <strong>
+              We&apos;ll pick up {isToday ? 'today' : formatDisplayDate(pickupDate)}, {pickupWindow === 'morning' ? '7:30 to 10 AM' : '5 to 8 PM'}
+            </strong>{' '}
+            {!showPickers && (
+              <button type="button" onClick={() => setChanging(true)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--color-gold-text)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 'var(--text-sm)' }}>
+                Change
+              </button>
+            )}
+          </p>
+        )}
+
+        {!showPickers ? null : routeDates && routeDates.length > 0 ? (
           <div className={styles.windowSelection}>
             <span className={styles.fieldLabel} id="route-date-label">
               Pickup Date ({detectedZone?.id === 'zone_5' ? 'Extended Reach route days' : detectedZone?.routeScheduleLabel}):
@@ -147,8 +169,8 @@ export function StepSchedule({
               setPickupDate(minVal);
               onToast({
                 type: 'warning',
-                title: 'Advance Schedule Rule',
-                message: `${expressTier === 'standard' ? 'Standard' : 'Express'} service requires advance booking. Earliest available pickup is ${formatDisplayDate(minVal)}.`,
+                title: 'Date Not Open',
+                message: `The earliest pickup available is ${formatDisplayDate(minVal)}.`,
               });
               return;
             }
@@ -232,6 +254,7 @@ export function StepSchedule({
           </div>
         )}
 
+        {showPickers && (
         <div className={styles.windowSelection}>
           <label className={styles.fieldLabel}>Select Pickup Window:</label>
           <div className={styles.windowOptions}>
@@ -239,6 +262,7 @@ export function StepSchedule({
               type="button"
               className={`${styles.windowCard} ${pickupWindow === 'morning' ? styles.selectedWindow : ''}`}
               onClick={() => setPickupWindow('morning')}
+              disabled={!windowOpen('morning')}
               aria-pressed={pickupWindow === 'morning'}
             >
               <span className={styles.winIcon}><Icon icon={Sunrise} size={22} /></span>
@@ -250,7 +274,7 @@ export function StepSchedule({
               className={`${styles.windowCard} ${pickupWindow === 'evening' ? styles.selectedWindow : ''}`}
               onClick={() => setPickupWindow('evening')}
               aria-pressed={pickupWindow === 'evening'}
-              disabled={expressTier === 'express_24hr'}
+              disabled={expressTier === 'express_24hr' || !windowOpen('evening')}
               title={expressTier === 'express_24hr' ? '24-Hour Express is a morning pickup' : undefined}
             >
               <span className={styles.winIcon}><Icon icon={Sunset} size={22} /></span>
@@ -259,6 +283,7 @@ export function StepSchedule({
             </button>
           </div>
         </div>
+        )}
 
         {/* One-time, or join the Routine: a standing pickup (client 2026-10-08) */}
         {isRoutineMember ? (

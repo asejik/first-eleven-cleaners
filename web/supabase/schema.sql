@@ -1324,8 +1324,12 @@ BEGIN
     END IF;
   END IF;
 
-  SELECT count(*) INTO v_count FROM orders
-  WHERE pickup_date = v_date AND pickup_window = v_window AND status <> 'cancelled';
+  -- Stops in the window: pickups and deliveries together (client 2026-12-02)
+  SELECT count(*) INTO v_count FROM (
+    SELECT id FROM orders WHERE pickup_date = v_date AND pickup_window = v_window AND status <> 'cancelled'
+    UNION ALL
+    SELECT id FROM orders WHERE delivery_date = v_date AND delivery_window = v_window AND status <> 'cancelled'
+  ) stops;
   IF v_count >= (p->>'window_capacity')::INT THEN
     RETURN jsonb_build_object('ok', false, 'error', 'window_full');
   END IF;
