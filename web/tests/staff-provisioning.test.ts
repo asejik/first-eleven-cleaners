@@ -6,11 +6,21 @@ const { state } = vi.hoisted(() => ({
     existingCustomer: null as Row | null,
     authUpdates: [] as { id: string; attrs: Row }[],
     authCreates: [] as Row[],
+    emails: [] as { to: string; html: string }[],
+    emailFails: false,
   },
 }));
 
 vi.mock('@/lib/supabase/auth-helpers', () => ({
   verifyApiAuth: async () => ({ customer: { id: 'admin-1', email: 'admin@firstelevencleaners.com', role: 'admin' }, user: {} }),
+}));
+vi.mock('@/lib/error-reporting', () => ({ reportError: vi.fn() }));
+vi.mock('@/lib/resend', async (original) => ({
+  ...(await original<typeof import('@/lib/resend')>()),
+  sendEmail: async (mail: { to: string; html: string }) => {
+    state.emails.push(mail);
+    return { success: !state.emailFails };
+  },
 }));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => {
@@ -35,6 +45,7 @@ vi.mock('@/lib/supabase/admin', () => ({
             state.authCreates.push(attrs);
             return { data: { user: { id: 'new-auth-id' } }, error: null };
           },
+          generateLink: async () => ({ data: { properties: { hashed_token: 'tok123' } }, error: null }),
           listUsers: async () => ({ data: { users: [] }, error: null }),
         },
       },
@@ -65,6 +76,8 @@ describe('Adding staff never overwrites or returns passwords (SEC-22)', () => {
     state.existingCustomer = null;
     state.authUpdates = [];
     state.authCreates = [];
+    state.emails = [];
+    state.emailFails = false;
   });
 
   it('elevates an existing account without touching its password', async () => {
@@ -85,5 +98,20 @@ describe('Adding staff never overwrites or returns passwords (SEC-22)', () => {
     expect(state.authCreates[0]).toMatchObject({ password: 'AdminChosen#2026' });
     expect(body).not.toHaveProperty('temporary_password');
     expect(JSON.stringify(body)).not.toContain('AdminChosen#2026');
+  });
+
+  it('emails a set-password link, never the password', async () => {
+    const body = await (await addStaff()).json();
+    expect(body.email_sent).toBe(true);
+    expect(state.emails[0].to).toBe('driver.person@example.com');
+    expect(state.emails[0].html).toContain('token_hash=tok123&amp;type=recovery');
+    expect(state.emails[0].html).not.toContain('AdminChosen#2026');
+  });
+
+  it('still adds the staff member when the email fails, and says so', async () => {
+    state.emailFails = true;
+    const res = await addStaff();
+    expect(res.status).toBe(200);
+    expect((await res.json()).email_sent).toBe(false);
   });
 });

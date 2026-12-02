@@ -416,3 +416,31 @@ export function buildSignInEmailHtml({ name, link }: { name: string; link: strin
 </html>
   `;
 }
+
+export function buildStaffWelcomeEmailHtml({ name, email, roleLabel, link, forgotLink, workLink }: { name: string; email: string; roleLabel: string; link: string; forgotLink: string; workLink: string }): string {
+  const text = 'margin: 0 0 16px; color: #1e293b; font-size: 15px; line-height: 1.6;';
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Set up your First Eleven staff login</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+    <div style="background-color: #0B1F3A; padding: 24px 28px; text-align: center; border-bottom: 3px solid #C9A14A;">
+      <h1 style="color: #ffffff; margin: 0; font-size: 20px; letter-spacing: 1px;">FIRST ELEVEN CLEANERS</h1>
+    </div>
+    <div style="padding: 32px 28px;">
+      <p style="${text}">Hi ${escapeHtml(greetingFirstName(name, 'there'))}, you have been added to First Eleven Cleaners as ${escapeHtml(roleLabel)}. Your login email is ${escapeHtml(email)}.</p>
+      <p style="margin: 24px 0; text-align: center;">
+        <a href="${escapeHtml(link)}" style="background-color: #0B1F3A; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">Set your password</a>
+      </p>
+      <p style="${text}">After that, your work screen is <a href="${escapeHtml(workLink)}" style="color: #8A6515;">${escapeHtml(workLink)}</a>.</p>
+      <p style="margin: 0; color: #64748b; font-size: 13px; line-height: 1.6;">The button works once and expires. If it no longer works, ask for a new link at <a href="${escapeHtml(forgotLink)}" style="color: #8A6515;">${escapeHtml(forgotLink)}</a>.</p>
+    </div>
+  </div>
+</body>
+</html>
+  `;
+}

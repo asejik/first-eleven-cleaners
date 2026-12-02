@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button, Badge, Loader } from '@/components/ui';
-import { useStaffList, useUpdateStaff } from '@/hooks/useStaff';
+import { useStaffList, useUpdateStaff, useRemoveStaff } from '@/hooks/useStaff';
 import { useUIStore } from '@/stores/ui-store';
 import { AddStaffModal } from './AddStaffModal';
 import { EditStaffModal } from './EditStaffModal';
@@ -19,6 +19,7 @@ const ROLE_COLORS: Record<string, string> = {
 export function StaffRoster() {
   const { data, isLoading } = useStaffList();
   const updateStaff = useUpdateStaff();
+  const removeStaff = useRemoveStaff();
   const addToast = useUIStore((s) => s.addToast);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -62,6 +63,16 @@ export function StaffRoster() {
         title: 'Update Failed',
         message: (err as Error).message,
       });
+    }
+  };
+
+  const handleRemove = async (member: StaffMember) => {
+    if (!window.confirm(`Remove ${member.full_name} (${member.email}) from the roster? They stay blocked from signing in. For someone who has left, keeping them Deactivated is usually better.`)) return;
+    try {
+      await removeStaff.mutateAsync(member.id);
+      addToast({ type: 'success', title: 'Removed', message: `${member.full_name} is off the roster.` });
+    } catch (err: unknown) {
+      addToast({ type: 'error', title: 'Not Removed', message: (err as Error).message });
     }
   };
 
@@ -239,6 +250,18 @@ export function StaffRoster() {
                             disabled={updateStaff.isPending}
                           >
                             {member.is_active ? '⛔ Deactivate' : '✅ Activate'}
+                          </Button>
+                        )}
+
+                        {!isPrimaryAdmin && !member.is_active && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            style={{ color: '#DC2626' }}
+                            onClick={() => handleRemove(member)}
+                            disabled={removeStaff.isPending}
+                          >
+                            🗑️ Remove
                           </Button>
                         )}
                       </div>
