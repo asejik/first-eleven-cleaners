@@ -48,6 +48,7 @@ test.describe('Booking with a screen reader', () => {
 
     await page.getByRole('button', { name: /Choose Pickup Time/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'When Should We Pick Up?' })).toBeFocused();
+    await page.getByRole('button', { name: 'Change' }).click();
     // SR-06: emoji are not read as part of button names
     await expect(page.getByRole('button', { name: /^Morning Window/ })).toBeVisible();
   });

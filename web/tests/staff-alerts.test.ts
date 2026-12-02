@@ -54,11 +54,16 @@ beforeEach(() => {
 });
 
 describe('booking alert', () => {
-  it('texts the owner only', async () => {
-    await alertNewBooking(db, 'o1', noon);
+  it('texts the owner only for a later day', async () => {
+    await alertNewBooking(db, 'o1', new Date('2026-12-01T18:00:00Z'));
     expect(sendSms).toHaveBeenCalledTimes(1);
     expect(sendSms.mock.calls[0][0]).toBe('+12145550100');
     expect(sendSms.mock.calls[0][1]).toContain('New pickup booked: Customer F1, Wed, Dec 2 AM, F1 Main St 75205. Est. $160.38');
+  });
+
+  it('texts the driver too for a pickup today, after the morning text', async () => {
+    await alertNewBooking(db, 'o1', new Date('2026-12-02T18:00:00Z'));
+    expect(sendSms).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing without a number, and never throws', async () => {
@@ -76,7 +81,7 @@ describe('quiet hours', () => {
     for (const at of ['2026-12-02T03:00:00Z', '2026-12-02T11:59:00Z']) await alertNewBooking(db, 'o1', new Date(at)); // 9:00 PM, 5:59 AM
     expect(sendSms).not.toHaveBeenCalled();
     for (const at of ['2026-12-02T12:00:00Z', '2026-12-03T02:59:00Z']) await alertNewBooking(db, 'o1', new Date(at)); // 6:00 AM, 8:59 PM
-    expect(sendSms).toHaveBeenCalledTimes(2);
+    expect(sendSms).toHaveBeenCalledTimes(3); // the 8:59 PM one is for today: driver too
   });
 });
 

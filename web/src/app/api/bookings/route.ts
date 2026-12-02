@@ -28,7 +28,8 @@ import { checkAlterationLine, buttonsOnlyError, instructionText } from '@/lib/al
 import { resolveAndUploadPhotoUrl } from '@/lib/storage';
 import { apiError } from '@/lib/api-errors';
 import { texasDate } from '@/lib/texas-time';
-import { validateSchedule, BOOKING_WINDOW_CAPACITY } from '@/lib/schedule';
+import { validateSchedule } from '@/lib/schedule';
+import { DEFAULT_BOOKING_WINDOWS, getBookingWindowSettings, stopsInWindow, windowCapacity } from '@/lib/booking-windows';
 import { getCoverage } from '@/lib/coverage-settings';
 import { resolveAddressCoverage } from '@/lib/distance';
 import {
@@ -130,7 +131,6 @@ const BookingSchema = z.object({
 });
 
 /** Bookings per pickup window per day. */
-const WINDOW_CAPACITY = BOOKING_WINDOW_CAPACITY;
 
 type CreateBookingResult =
   | { ok: true; replay: boolean; order: { id: string; order_number: string; total: number; status: string; customer_id: string } }
@@ -453,7 +453,11 @@ export async function POST(request: Request) {
     // weekdays / morning window / 7 AM & 9 PM cutoffs, 14-day horizon (client 2026-10-11)
     const todayTexasStr = texasDate();
     const earliestRun = band ? earliestExtendedReachRun(todayTexasStr, coverage.extendedReach) : null;
+    const windows = process.env.NEXT_PUBLIC_SUPABASE_URL && !process.env.NEXT_PUBLIC_SUPABASE_URL.includes('your-project')
+      ? await getBookingWindowSettings(createAdminClient())
+      : DEFAULT_BOOKING_WINDOWS;
     const scheduleCheck = validateSchedule({
+      closeMinutes: windows.closeMinutes,
       pickupDate: validated.schedule.pickup_date,
       pickupWindow: validated.schedule.pickup_window,
       tier: validated.schedule.express_tier,
@@ -529,13 +533,8 @@ export async function POST(request: Request) {
 
         // 0b. Quick capacity check so a full day fails before the card is saved. create_booking
         // re-checks under a lock, which is what actually prevents overbooking (PR-10).
-        const [{ count: bookedInWindow }, { count: bookedInExpress }] = await Promise.all([
-          supabase
-            .from('orders')
-            .select('id', { count: 'exact', head: true })
-            .eq('pickup_date', validated.schedule.pickup_date)
-            .eq('pickup_window', validated.schedule.pickup_window)
-            .neq('status', 'cancelled'),
+        const [bookedInWindow, { count: bookedInExpress }] = await Promise.all([
+          stopsInWindow(supabase, validated.schedule.pickup_date, validated.schedule.pickup_window),
           isExpress
             ? supabase
                 .from('orders')
@@ -546,7 +545,7 @@ export async function POST(request: Request) {
             : Promise.resolve({ count: 0 }),
         ]);
 
-        if ((bookedInWindow ?? 0) >= WINDOW_CAPACITY) {
+        if (bookedInWindow >= windowCapacity(windows)) {
           const refusal = bookingRefusal('window_full', validated.schedule, verifiedPromoCode);
           return NextResponse.json({ error: refusal.error }, { status: refusal.status });
         }
@@ -745,7 +744,7 @@ export async function POST(request: Request) {
           const { data: booking, error: bookingErr } = await supabase.rpc('create_booking', {
             p: {
               idempotency_key: validated.idempotency_key ?? null,
-              window_capacity: WINDOW_CAPACITY,
+              window_capacity: windowCapacity(windows),
               express_capacity: EXPRESS_DAILY_SLOT_CAP,
               reserve_promo: promoNeedsReservation,
               order: {

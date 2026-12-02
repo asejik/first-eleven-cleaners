@@ -5,7 +5,8 @@ import { addDaysToDate, texasDate } from '@/lib/texas-time';
 import { holdAmountFor } from '@/lib/payment-hold';
 import { computeBookingFinancials, extendedReachFee, getAppBaseUrl, orderMinimumGap } from '@/lib/constants';
 import { earliestExtendedReachRun, formatLongDate, nextZoneRouteDay, zoneDeliveryDate, type Coverage } from '@/lib/coverage';
-import { earliestPickupDate, validateSchedule, BOOKING_WINDOW_CAPACITY } from '@/lib/schedule';
+import { earliestPickupDate, validateSchedule } from '@/lib/schedule';
+import { getBookingWindowSettings, windowCapacity } from '@/lib/booking-windows';
 import { notifyOrderCustomer } from '@/lib/daily-jobs';
 import { windowText } from '@/lib/routine';
 import { getOpenMembership, zoneForTemplate } from '@/lib/routine-store';
@@ -208,7 +209,7 @@ export async function bookRebook(supabase: AdminClient, orderId: string, coverag
   const { data, error } = await supabase.rpc('create_booking', {
     p: {
       idempotency_key: rebookIdempotencyKey(orderId, plan.date),
-      window_capacity: BOOKING_WINDOW_CAPACITY,
+      window_capacity: windowCapacity(await getBookingWindowSettings(supabase)),
       express_capacity: 0,
       reserve_promo: false,
       order: {

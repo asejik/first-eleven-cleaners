@@ -26,10 +26,11 @@ export interface LateCancelOrder {
   routine_membership_id?: string | null;
   square_customer_id?: string | null;
   square_card_id?: string | null;
+  created_at?: string | null;
 }
 
 export const LATE_CANCEL_ORDER_FIELDS =
-  'id, order_number, customer_id, pickup_date, pickup_window, extended_reach_band, extended_reach_fee, routine_membership_id, square_customer_id, square_card_id';
+  'id, order_number, customer_id, pickup_date, pickup_window, extended_reach_band, extended_reach_fee, routine_membership_id, square_customer_id, square_card_id, created_at';
 
 /** Minutes past midnight (Dallas) when a pickup window starts: 7:30 AM -> 450, 5:00 PM -> 1020. */
 export function windowStartMinutes(windowId: string): number {
@@ -39,8 +40,12 @@ export function windowStartMinutes(windowId: string): number {
   return ((h % 12) + (half === 'PM' ? 12 : 0)) * 60 + m;
 }
 
+export const FREE_CANCEL_MINUTES = 15;
+
 /** True from 2 hours before the window starts (Dallas time) on the pickup day, and after. */
-export function isLateCancel(order: Pick<LateCancelOrder, 'pickup_date' | 'pickup_window'>, now: Date = new Date()): boolean {
+export function isLateCancel(order: Pick<LateCancelOrder, 'pickup_date' | 'pickup_window' | 'created_at'>, now: Date = new Date()): boolean {
+  // Free for 15 minutes after booking, even inside the 2 hours (client 2026-12-02)
+  if (order.created_at && now.getTime() - Date.parse(order.created_at) <= FREE_CANCEL_MINUTES * 60_000) return false;
   const tx = texasDateTime(now);
   if (tx.date !== order.pickup_date) return tx.date > order.pickup_date;
   return tx.minutes >= windowStartMinutes(order.pickup_window) - LATE_CANCEL_CUTOFF_HOURS * 60;

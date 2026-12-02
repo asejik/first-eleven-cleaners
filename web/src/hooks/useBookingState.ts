@@ -18,11 +18,12 @@ import {
   zoneDeliveryDate,
   isRoutineFrequency,
   nextZoneRouteDay,
+  isZoneRouteDay,
   DEFAULT_COVERAGE,
   type Coverage,
 } from '@/lib/coverage';
 import { useCoverage, useAddressCoverage } from '@/hooks/useCoverage';
-import { addDaysToDate } from '@/lib/texas-time';
+import { addDaysToDate, dayOfWeek } from '@/lib/texas-time';
 import { useUIStore } from '@/stores/ui-store';
 import { useAuth } from '@/hooks/useAuth';
 import { useAvailableSlots, useValidatePromoCode, useSubmitBooking } from '@/hooks/useBooking';
@@ -79,6 +80,17 @@ export function getEstimatedDeliveryDate(
   if (!pickupDateStr) return '';
   // An order with alterations returns together on the alteration date (Parts B-D)
   return formatDisplayDate(zoneDeliveryDate(zone, pickupDateStr, tier, { alterations: hasAlterations }, coverage));
+}
+
+/** The next days this zone picks up on, from the earliest one. */
+function soonestCandidates(zone: ZoneConfig | null, latest: string): string[] {
+  const dates: string[] = [];
+  let date = earliestPickupDate('standard');
+  while (dates.length < 7 && date <= latest) {
+    if (dayOfWeek(date) !== 0 && (!zone || isZoneRouteDay(zone, date))) dates.push(date);
+    date = addDaysToDate(date, 1);
+  }
+  return dates;
 }
 
 /** Zones with set route days pick from a list: Zone 3/4 route days, Zone 5 run dates (client 8B-8C). */
@@ -447,6 +459,41 @@ export function useBookingState() {
   if (routeDates && routeDates.length > 0 && !routeDates.includes(pickupDate) && expressTier === 'standard') {
     setPickupDate(routeDates[0]);
   }
+  // The soonest window we can really do comes already selected (client 2026-12-02), until the
+  // customer changes it
+  const scheduleTouched = useRef(false);
+  const chooseDate = (val: string) => {
+    scheduleTouched.current = true;
+    setPickupDate(val);
+  };
+  const chooseWindow = (val: 'morning' | 'evening') => {
+    scheduleTouched.current = true;
+    setPickupWindow(val);
+  };
+  const candidateKey = (routeDates ?? soonestCandidates(detectedZone, maxPickupDate)).slice(0, 7).join(',');
+  useEffect(() => {
+    if (step !== 3 || expressTier !== 'standard' || scheduleTouched.current || !candidateKey) return;
+    let stale = false;
+    (async () => {
+      for (const date of candidateKey.split(',')) {
+        const res = await fetch(`/api/slots?date=${date}`).catch(() => null);
+        if (!res?.ok) return;
+        const { slots = [] } = (await res.json()) as { slots?: Array<{ window: 'morning' | 'evening'; is_available: boolean }> };
+        if (stale || scheduleTouched.current) return;
+        const open = slots.find((s) => s.is_available);
+        if (open) {
+          setPickupDate(date);
+          setPickupWindow(open.window);
+          return;
+        }
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [step, expressTier, candidateKey]);
+  const isWindowOpen = slotData?.slots?.find((s: { window: string }) => s.window === pickupWindow)?.is_available !== false;
+
   const getDeliveryDate = (pickupDateStr: string, tier: 'standard' | 'express_24hr' = 'standard', alterations = false) =>
     getEstimatedDeliveryDate(pickupDateStr, tier, alterations, detectedZone, coverage);
 
@@ -467,7 +514,7 @@ export function useBookingState() {
     alterationsReady &&
     !buttonsOnlyMessage;
   const isStep3Valid = Boolean(
-    pickupDate && pickupWindow && (!routeDates || routeDates.includes(pickupDate)) && (frequency === 'one_time' || routineTermsAccepted)
+    pickupDate && pickupWindow && isWindowOpen && (!routeDates || routeDates.includes(pickupDate)) && (frequency === 'one_time' || routineTermsAccepted)
   );
 
   // Handle Promo Validation
@@ -640,9 +687,9 @@ export function useBookingState() {
     expressTier: effectiveExpressTier,
     handleSelectTier,
     pickupDate,
-    setPickupDate,
+    setPickupDate: chooseDate,
     pickupWindow,
-    setPickupWindow,
+    setPickupWindow: chooseWindow,
     frequency,
     setFrequency,
     promoCodeInput,

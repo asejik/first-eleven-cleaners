@@ -32,6 +32,7 @@ test.describe('Guest booking', () => {
     await page.getByRole('button', { name: 'Increase Dress (formal) quantity' }).click();
     await page.getByRole('button', { name: /Choose Pickup Time/ }).click();
     // Express is offered only on Monday-Thursday pickups, so don't depend on today's weekday
+    await page.getByRole('button', { name: 'Change' }).click();
     await page.getByLabel('Pickup Date').fill(nextExpressDay());
 
     // Express stays off until the plant confirms in writing (client 2026-10-07, 8E)

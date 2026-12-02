@@ -104,17 +104,20 @@ export async function textOwner(supabase: AdminClient, body: string): Promise<vo
   }
 }
 
-/** The owner's text for a new booking. Never throws: a booking must not fail over an alert. */
+/** The owner's text for a new booking (the driver too when it's for today). Never throws: a booking must not fail over an alert. */
 export async function alertNewBooking(supabase: AdminClient, orderId: string, now: Date = new Date()): Promise<void> {
   if (isQuietHour(now)) return;
   try {
-    const { ownerPhone } = await getStaffAlertSettings(supabase);
-    if (!ownerPhone) return;
+    const { ownerPhone, driverPhone } = await getStaffAlertSettings(supabase);
+    if (!ownerPhone && !driverPhone) return;
     const { data, error } = await supabase.from('orders').select(`${STOP_FIELDS}, pickup_date, total`).eq('id', orderId).maybeSingle();
     if (error || !data) throw error || new Error('Order not found');
     const stop = toStop(data, data.pickup_window);
+    // A same-day pickup booked after the 6:30 morning text: the driver needs to know now
+    const today = texasDateTime(now);
+    const driverToo = data.pickup_date === today.date && today.minutes >= 6 * 60 + 30;
     await textStaff(
-      [ownerPhone],
+      [ownerPhone, driverToo ? driverPhone : ''],
       `New pickup booked: ${stop.name}, ${formatDeliveryDate(data.pickup_date)} ${stop.window}, ${stop.street} ${stop.zip}. Est. $${Number(data.total || 0).toFixed(2)} (#${stop.order_number}).`,
       'staff-alerts/booking'
     );
