@@ -64,9 +64,15 @@ export function DriverStopCard({
     ? `https://maps.google.com/?q=${encodeURIComponent(`${address.street}, ${address.city}, ${address.state} ${address.zip}`)}`
     : '#';
 
-  // "I've arrived" texts the customer, once per stop (client 2026-12-01)
+  // "I've arrived" records the time once per stop; hand-over customers also get a text (client 2026-12-02)
   const arrived = order.events?.some((e) => e.status === order.status && e.note?.startsWith('Driver arrived'));
   const arrivedButton = (
+    <>
+    {order.handover_in_person && (
+      <div className={styles.notesAlert} style={{ marginBottom: 'var(--space-2)' }}>
+        <strong>🤝 Hand over in person:</strong> they get a text when you tap &quot;I&apos;ve arrived&quot;.
+      </div>
+    )}
     <button
       type="button"
       className={styles.navBtn}
@@ -74,8 +80,9 @@ export function DriverStopCard({
       disabled={arrived || isActionPending}
       onClick={() => onArrived?.(order.id, orderNum)}
     >
-      {arrived ? '✓ Customer told you arrived' : "I've arrived"}
+      {arrived ? '✓ Arrival recorded' : "I've arrived"}
     </button>
+    </>
   );
 
   if (type === 'to_pickup') {

@@ -35,7 +35,7 @@ const act = (body: Row) => POST(new Request('http://localhost/api/driver', { met
 beforeEach(() => {
   writes.length = 0;
   dispatch.mockClear();
-  order = { id, order_number: 'F11-1', status: 'booked', events: [], photos: [], customer: { full_name: 'Ada', phone: '+12145550100' } };
+  order = { id, order_number: 'F11-1', status: 'booked', events: [], photos: [], handover_in_person: true, customer: { full_name: 'Ada', phone: '+12145550100' } };
 });
 
 describe("I've arrived", () => {
@@ -44,6 +44,13 @@ describe("I've arrived", () => {
     expect(writes).toContainEqual(expect.objectContaining({ table: 'order_events', values: expect.objectContaining({ status: 'booked', note: 'Driver arrived for the pickup.' }) }));
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ customMessage: expect.stringContaining('arrived to pick up your order #F11-1') }));
     expect(writes.some((w) => w.table === 'orders')).toBe(false);
+  });
+
+  it('records the time without a text unless the customer hands over in person', async () => {
+    order.handover_in_person = false;
+    expect(await (await act({ action: 'arrived' })).json()).toMatchObject({ texted: false });
+    expect(writes).toContainEqual(expect.objectContaining({ table: 'order_events' }));
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('texts only once per stop', async () => {

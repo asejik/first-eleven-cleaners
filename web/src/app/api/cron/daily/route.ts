@@ -5,7 +5,6 @@ import { placeScheduledHolds, markExpiredHolds, runPaymentNeededLadder, runQuote
 import { rollExtendedReachRuns } from '@/lib/extended-reach';
 import { createRoutinePickups } from '@/lib/routine-pickups';
 import { sendOrderTwoNudges } from '@/lib/order-two-nudge';
-import { sendReviewRequests } from '@/lib/review-request';
 import { getCoverage } from '@/lib/coverage-settings';
 import { apiError } from '@/lib/api-errors';
 import { reportError } from '@/lib/error-reporting';
@@ -42,12 +41,7 @@ export async function GET(request: Request) {
       reportError('api/cron/daily', err, { details: 'Day 6 order-two nudges not sent' });
       return { sent: 0, failed: true };
     });
-    // The Google review request, the morning after a delivery (client review 2026-10-20, #14)
-    const reviews = await sendReviewRequests(supabase, now).catch((err) => {
-      reportError('api/cron/daily', err, { details: 'Google review requests not sent' });
-      return { sent: 0, failed: true };
-    });
-    return NextResponse.json({ ok: true, routes, routine, holds, expiredHolds, ladder, quotes, orderTwo, reviews });
+    return NextResponse.json({ ok: true, routes, routine, holds, expiredHolds, ladder, quotes, orderTwo });
   } catch (err: unknown) {
     return apiError('api/cron/daily', err, 500);
   }

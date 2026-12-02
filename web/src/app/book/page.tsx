@@ -105,6 +105,8 @@ export default function BookingPage() {
             setZip={b.setZip}
             deliveryNotes={b.deliveryNotes}
             setDeliveryNotes={b.setDeliveryNotes}
+            handoverInPerson={b.handoverInPerson}
+            setHandoverInPerson={b.setHandoverInPerson}
             savedAddresses={b.savedAddresses}
             onUseSavedAddress={b.applySavedAddress}
             detectedZone={b.detectedZone}

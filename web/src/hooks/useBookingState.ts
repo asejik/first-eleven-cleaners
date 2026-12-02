@@ -117,6 +117,7 @@ export function useBookingState() {
   const [city, setCity] = useState('Dallas');
   const [zip, setZip] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [handoverInPerson, setHandoverInPerson] = useState(false);
   // The zone comes from the ZIP lists, or the driving distance for anything else (client 8A)
   const coverage = useCoverage();
   const addressCoverage = useAddressCoverage({ street, city, zip }, coverage);
@@ -270,6 +271,7 @@ export function useBookingState() {
           if (d.city) setCity(d.city);
           if (d.zip) setZip(d.zip);
           if (d.deliveryNotes) setDeliveryNotes(d.deliveryNotes);
+          if (d.handoverInPerson) setHandoverInPerson(true);
           if (d.serviceType) setServiceType(d.serviceType);
           if (d.washFoldWeight) setWashFoldWeight(d.washFoldWeight);
           if (d.dryCleanQuantities) setDryCleanQuantities(d.dryCleanQuantities);
@@ -308,6 +310,7 @@ export function useBookingState() {
           city,
           zip,
           deliveryNotes,
+          handoverInPerson,
           serviceType,
           washFoldWeight,
           dryCleanQuantities,
@@ -334,6 +337,7 @@ export function useBookingState() {
     city,
     zip,
     deliveryNotes,
+    handoverInPerson,
     serviceType,
     washFoldWeight,
     dryCleanQuantities,
@@ -517,6 +521,7 @@ export function useBookingState() {
         rep_code: repCode.trim() || null,
         customer: { full_name: fullName, email, phone },
         address: { street, unit, city, state: 'TX', zip, delivery_notes: deliveryNotes },
+        handover_in_person: handoverInPerson,
         services: {
           type: serviceType,
           dry_clean_items: Object.entries(dryCleanQuantities).map(([garment_type, quantity]) => ({
@@ -606,6 +611,8 @@ export function useBookingState() {
     setZip,
     deliveryNotes,
     setDeliveryNotes,
+    handoverInPerson,
+    setHandoverInPerson,
     savedAddresses,
     applySavedAddress,
     detectedZone,
