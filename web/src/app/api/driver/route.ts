@@ -143,6 +143,7 @@ export async function GET(request: Request) {
       supabase
         .from('orders')
         .select(`
+          handover_in_person,
           id,
           order_number,
           assigned_driver_id,
@@ -168,6 +169,7 @@ export async function GET(request: Request) {
       supabase
         .from('orders')
         .select(`
+          handover_in_person,
           id,
           order_number,
           assigned_driver_id,
@@ -396,6 +398,7 @@ export async function POST(request: Request) {
     const orderQuery = supabase
       .from('orders')
       .select(`
+        handover_in_person,
         id,
         order_number,
         status,
@@ -468,7 +471,7 @@ export async function POST(request: Request) {
       }
       const events = (order.events || []) as Array<{ status?: string; note?: string | null }>;
       if (events.some((e) => e.status === order.status && e.note?.startsWith(ARRIVED_NOTE))) {
-        return NextResponse.json({ error: 'The customer has already been told you arrived.' }, { status: 409 });
+        return NextResponse.json({ error: 'Your arrival is already recorded.' }, { status: 409 });
       }
       const isPickup = order.status === 'booked';
       const { error: eventErr } = await supabase.from('order_events').insert({
@@ -485,8 +488,10 @@ export async function POST(request: Request) {
         customTitle: '🚐 Your driver has arrived',
         customMessage: `First Eleven Cleaners: Your driver has arrived ${isPickup ? 'to pick up' : 'to deliver'} your order #${basePayload.orderNumber}. Track it here: ${trackingUrl}`,
       };
-      runAfterResponse(() => messagingService.dispatchStageNotification(notice), 'driver arrived notification');
-      return NextResponse.json({ success: true });
+      // The arrival time is kept for every stop; only a hand-over customer is told (client 2026-12-02)
+      const texted = Boolean(order.handover_in_person);
+      if (texted) runAfterResponse(() => messagingService.dispatchStageNotification(notice), 'driver arrived notification');
+      return NextResponse.json({ success: true, texted });
     }
 
     // No-show (client 2026-10-10): the driver marks "bag not out" with a photo. The pickup is

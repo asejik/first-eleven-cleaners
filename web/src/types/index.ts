@@ -85,6 +85,8 @@ export interface Address {
 // --- Order ---
 export interface Order {
   id: string;
+  /** Chose to hand the bag over in person (client 2026-12-02): texted when the driver arrives */
+  handover_in_person?: boolean;
   /** Driver manifest: a Routine member still without their branded bag (client 2026-10-08) */
   needs_routine_bag?: boolean;
   /** A Founding member's numbered bag (client 2026-10-10) */

@@ -143,10 +143,10 @@ export default function DriverPage() {
 
   const handleArrived = async (orderId: string, orderNumber: string) => {
     try {
-      await driverAction.mutateAsync({ action: 'arrived', order_id: orderId });
-      addToast({ type: 'success', title: 'Customer told', message: `Order #${orderNumber}: your arrival message is on its way.` });
+      const res = (await driverAction.mutateAsync({ action: 'arrived', order_id: orderId })) as { texted?: boolean };
+      addToast({ type: 'success', title: 'Arrival recorded', message: res?.texted ? `Order #${orderNumber}: your arrival message is on its way.` : `Order #${orderNumber}: no text needed.` });
     } catch (err: unknown) {
-      addToast({ type: 'error', title: 'Not sent', message: (err as Error).message });
+      addToast({ type: 'error', title: 'Not recorded', message: (err as Error).message });
     }
   };
 

@@ -72,6 +72,7 @@ const BookingSchema = z.object({
     zip: z.string().min(5),
     delivery_notes: z.string().optional(),
   }),
+  handover_in_person: z.boolean().optional().default(false),
   services: z.object({
     type: z.enum(['dry_clean', 'wash_fold', 'mixed']),
     dry_clean_items: z.array(z.object({
@@ -955,6 +956,11 @@ export async function POST(request: Request) {
               };
             }
 
+            // Set after create_booking: a failure only loses the arrival text, never the booking
+            if (validated.handover_in_person) {
+              const { error: handoverErr } = await supabase.from('orders').update({ handover_in_person: true }).eq('id', insertedOrder.id);
+              if (handoverErr) reportError('api/bookings', handoverErr, { details: `Order ${orderNumber}: hand-over choice not saved` });
+            }
             // 7. Dispatch stage notification for 'booked' (sends SMS/WhatsApp and/or Resend email)
             // Sent after the response, kept alive until it finishes (PR-17)
             const origin = getAppBaseUrl();

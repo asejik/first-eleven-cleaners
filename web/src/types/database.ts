@@ -1347,6 +1347,7 @@ export type Database = {
           match_ready_override_at: string | null;
           plant_ticket_number: string | null;
           plant_piece_count: number | null;
+          handover_in_person: boolean;
           total_approval: string | null;
           total_approval_requested_at: string | null;
           order_two_discount: number;
@@ -1415,6 +1416,7 @@ export type Database = {
           match_ready_override_at?: string | null;
           plant_ticket_number?: string | null;
           plant_piece_count?: number | null;
+          handover_in_person?: boolean;
           total_approval?: string | null;
           total_approval_requested_at?: string | null;
           order_two_discount?: number;
@@ -1483,6 +1485,7 @@ export type Database = {
           match_ready_override_at?: string | null;
           plant_ticket_number?: string | null;
           plant_piece_count?: number | null;
+          handover_in_person?: boolean;
           total_approval?: string | null;
           total_approval_requested_at?: string | null;
           order_two_discount?: number;

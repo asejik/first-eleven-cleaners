@@ -202,8 +202,15 @@ export class TwilioMessageProvider implements IMessagingProvider {
       );
     }
 
+    // Three texts on a normal order: booked, collected, delivered (client 2026-12-02). The
+    // cleaning and on-the-way updates aren't texted, and the receipt goes by email unless there's
+    // none on file. Messages with their own text (problems, approvals) are always sent.
+    const emailOnly =
+      !payload.customMessage &&
+      (payload.stage === 'in_cleaning' || payload.stage === 'out_for_delivery' || (payload.stage === 'weighed_itemized' && Boolean(customerEmail)));
+
     // If live credentials are not present, seamlessly use simulation
-    if (!hasValidTwilio) {
+    if (!hasValidTwilio || emailOnly) {
       return this.fallbackSim.dispatchStageNotification(
         { ...payload, customerEmail: customerEmail || payload.customerEmail },
         channel

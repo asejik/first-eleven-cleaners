@@ -1,3 +1,4 @@
+import { REVIEW_PATH } from '@/lib/google-reviews';
 import type { OrderStatusKey } from '@/lib/constants';
 import { greetingFirstName } from '@/lib/sanitize';
 import { isSaturdayPickup, SATURDAY_PICKUP_NOTICE } from '@/lib/schedule';
@@ -42,6 +43,11 @@ export interface FormattedMessage {
   smsBody: string;
   whatsappBody: string;
   mediaUrl?: string;
+}
+
+/** The Google review link sits in the delivered text (client 2026-12-02): every customer, never gated. */
+function reviewUrl(trackingUrl: string): string {
+  return trackingUrl.replace(/\/track\/.*$/, REVIEW_PATH);
 }
 
 /** The booking page on the same site as a tracking link (the Delivered message's "next pickup" tap). */
@@ -136,8 +142,8 @@ export function formatStageMessage(data: MessagePayload): FormattedMessage {
         stage: 'delivered',
         title: '✅ Delivered & Match-Ready',
         // A link to the return photo and the whole Garment Passport, not a picture message (client 2026-10-14)
-        smsBody: `✅ First Eleven Cleaners: Delivered! Order #${orderNum} is fresh, pressed, and waiting at your delivery spot. See your return photo and Garment Passport: ${data.trackingUrl}. ${data.rebookLine || `Book your next pickup: ${bookUrl(data.trackingUrl)}`}`,
-        whatsappBody: `✅ *DELIVERED & MATCH-READY*\n\nOrder *#${orderNum}* has been safely delivered to your designated spot.\n\n🛡️ *Backed by our 100% Make It Right Guarantee.*\n\n📸 *Your return photo and Garment Passport:*\n${data.trackingUrl}\n\n🧺 ${data.rebookLine || `*Book your next pickup:* ${bookUrl(data.trackingUrl)}`}`,
+        smsBody: `✅ First Eleven Cleaners: Delivered! Order #${orderNum} is fresh, pressed, and waiting at your delivery spot. See your return photo and Garment Passport: ${data.trackingUrl}. ${data.rebookLine || `Book your next pickup: ${bookUrl(data.trackingUrl)}`} Review us on Google: ${reviewUrl(data.trackingUrl)}`,
+        whatsappBody: `✅ *DELIVERED & MATCH-READY*\n\nOrder *#${orderNum}* has been safely delivered to your designated spot.\n\n🛡️ *Backed by our 100% Make It Right Guarantee.*\n\n📸 *Your return photo and Garment Passport:*\n${data.trackingUrl}\n\n🧺 ${data.rebookLine || `*Book your next pickup:* ${bookUrl(data.trackingUrl)}`}\n\n⭐ Review us on Google: ${reviewUrl(data.trackingUrl)}`,
       };
 
     default:

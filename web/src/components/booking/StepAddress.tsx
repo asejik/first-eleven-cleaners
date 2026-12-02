@@ -31,6 +31,8 @@ interface StepAddressProps {
   setZip: (val: string) => void;
   deliveryNotes: string;
   setDeliveryNotes: (val: string) => void;
+  handoverInPerson: boolean;
+  setHandoverInPerson: (val: boolean) => void;
   /** A signed-in customer's saved addresses; picking one (or null for a new one) fills the fields */
   savedAddresses?: Address[];
   onUseSavedAddress: (address: Address | null) => void;
@@ -68,6 +70,8 @@ export function StepAddress({
   setZip,
   deliveryNotes,
   setDeliveryNotes,
+  handoverInPerson,
+  setHandoverInPerson,
   savedAddresses = [],
   onUseSavedAddress,
   detectedZone,
@@ -260,6 +264,10 @@ export function StepAddress({
           onChange={(e) => setDeliveryNotes(e.target.value)}
           placeholder="Leave on front porch behind planter, or with building concierge"
         />
+        <label style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={handoverInPerson} onChange={(e) => setHandoverInPerson(e.target.checked)} style={{ marginTop: '3px' }} />
+          <span>I&apos;ll hand the bag over in person. Let me know when the driver arrives.</span>
+        </label>
       </div>
 
       {cleanedZip.length >= 5 && addressCoverage.checking && !detectedZone && !isWaitlist && (

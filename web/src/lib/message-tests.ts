@@ -16,7 +16,7 @@ export const BOOKED_WITHIN_DAYS = 7;
 
 export const ORDER_TWO_KEYS = ['order_two_nudge', 'delivered_rebook'] as const;
 /** Messages whose version A is edited on this tab (Zone 5's are edited in their own panel) */
-export const OWN_TEXT_KEYS = [...ORDER_TWO_KEYS, 'review_request'] as const;
+export const OWN_TEXT_KEYS = ORDER_TWO_KEYS;
 export type OwnTextMessageKey = (typeof OWN_TEXT_KEYS)[number];
 export type TestedMessageKey = OwnTextMessageKey | Zone5MessageKey;
 
@@ -35,15 +35,11 @@ export interface TestedMessageInfo {
 export const OWN_TEXT_DEFAULTS: Record<OwnTextMessageKey, string> = {
   order_two_nudge: `Eleven at First Eleven Cleaners: Hi [First name], ready for round two? Your next pickup is one tap away, and it's $${ORDER_TWO_DISCOUNT} off: [link]. Reply STOP to opt out.`,
   delivered_rebook: "Book next week's pickup? [link]",
-  // Client review 2026-10-20 (#14): asked of every customer, whatever they told us (no review gating)
-  review_request:
-    'First Eleven Cleaners: Hi [First name], thank you for trusting us with your garments. How did we do? A short Google review helps other DFW customers find us: [link]. Reply STOP to opt out.',
 };
 
 export const TESTED_MESSAGES: readonly TestedMessageInfo[] = [
   { key: 'order_two_nudge', label: 'Day 6 nudge', when: '6 days after a first delivery, with no second order (once).', placeholders: ['First name', 'link'], required: 'link' },
   { key: 'delivered_rebook', label: 'Delivered: book next week', when: 'The end of the delivered text, for one-time customers.', placeholders: ['link'], required: 'link' },
-  { key: 'review_request', label: 'Google review request', when: 'The day after a delivery, once per customer.', placeholders: ['First name', 'link'], required: 'link' },
   ...(Object.keys(ZONE5_MESSAGE_DEFAULTS) as Zone5MessageKey[]).map((key) => ({
     key,
     label: `Zone 5: ${ZONE5_MESSAGE_INFO[key].label}`,
