@@ -9,6 +9,7 @@ import { apiError } from '@/lib/api-errors';
 import { phoneSchema } from '@/lib/phone';
 import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
+import { sendStaffWelcome } from '@/lib/staff-welcome';
 
 const CreateStaffSchema = z.object({
   full_name: personNameSchema,
@@ -283,9 +284,13 @@ export async function POST(request: Request) {
       ip: getClientIp(request),
     });
 
+    const emailSent = await sendStaffWelcome(supabase, { email: cleanEmail, name: full_name, role });
+
     return NextResponse.json({
       success: true,
       staff: createdStaff,
+      existing_account: usedExistingAccount,
+      email_sent: emailSent,
       message: usedExistingAccount
         ? `${full_name} already had an account and now has ${STAFF_ROLE_LABELS[role]} access. Their existing password is unchanged.`
         : `${STAFF_ROLE_LABELS[role]} ${full_name} successfully provisioned with the password you set.`,

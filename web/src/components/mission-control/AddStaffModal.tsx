@@ -27,7 +27,7 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<StaffRole>('driver');
   const [password, setPassword] = useState(generatePassword());
-  const [createdCredentials, setCreatedCredentials] = useState<{ email: string; pass: string } | null>(null);
+  const [createdCredentials, setCreatedCredentials] = useState<{ email: string; pass: string; existing: boolean; emailed: boolean } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const createStaff = useCreateStaff();
@@ -59,6 +59,8 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
       setCreatedCredentials({
         email: email.trim(),
         pass: password,
+        existing: res.existing_account,
+        emailed: res.email_sent,
       });
     } catch (err: unknown) {
       const msg = (err as Error).message || 'Failed to provision staff member.';
@@ -95,7 +97,12 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
       {createdCredentials ? (
         <div>
           <p style={{ fontSize: 'var(--text-sm)', color: '#334155', marginBottom: 'var(--space-3)', fontWeight: 500 }}>
-            The account has been created. Provide these login details directly to the new team member:
+            {createdCredentials.existing
+              ? 'This email already had an account, so its password is unchanged. '
+              : 'The account has been created. '}
+            {createdCredentials.emailed
+              ? 'We emailed them a link to set their own password.'
+              : 'The email could not be sent. They can use “Forgot password” on the sign-in page.'}
           </p>
 
           <div className={styles.credentialCard}>
@@ -104,10 +111,12 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
               <span style={{ fontSize: 'var(--text-xs)', color: '#475569', display: 'block', fontWeight: 600, marginBottom: '2px' }}>Login Email:</span>
               <strong className={styles.credentialValue}>{createdCredentials.email}</strong>
             </div>
-            <div>
-              <span style={{ fontSize: 'var(--text-xs)', color: '#475569', display: 'block', fontWeight: 600, marginBottom: '2px' }}>Temporary Password:</span>
-              <strong className={styles.credentialValue}>{createdCredentials.pass}</strong>
-            </div>
+            {!createdCredentials.existing && (
+              <div>
+                <span style={{ fontSize: 'var(--text-xs)', color: '#475569', display: 'block', fontWeight: 600, marginBottom: '2px' }}>Temporary Password (backup):</span>
+                <strong className={styles.credentialValue}>{createdCredentials.pass}</strong>
+              </div>
+            )}
           </div>
 
           <div style={{ marginTop: 'var(--space-6)', display: 'flex', gap: 'var(--space-3)' }}>
@@ -116,7 +125,7 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
               fullWidth
               onClick={() => {
                 navigator.clipboard.writeText(
-                  `First Eleven Cleaners Staff Login\nEmail: ${createdCredentials.email}\nPassword: ${createdCredentials.pass}\nLogin at: ${window.location.origin}/login`
+                  `First Eleven Cleaners Staff Login\nEmail: ${createdCredentials.email}${createdCredentials.existing ? '' : `\nPassword: ${createdCredentials.pass}`}\nLogin at: ${window.location.origin}/login`
                 );
                 addToast({ type: 'info', title: 'Copied', message: 'Credentials copied to clipboard.' });
               }}

@@ -22,7 +22,7 @@ export function useStaffList() {
 export function useCreateStaff() {
   const queryClient = useQueryClient();
 
-  return useMutation<{ success: boolean; staff: StaffMember; message: string }, Error, CreateStaffPayload>({
+  return useMutation<{ success: boolean; staff: StaffMember; message: string; existing_account: boolean; email_sent: boolean }, Error, CreateStaffPayload>({
     mutationFn: async (payload) => {
       const res = await fetch('/api/staff', {
         method: 'POST',
@@ -55,6 +55,22 @@ export function useUpdateStaff() {
       if (!res.ok) {
         throw new Error(json.error || 'Failed to update staff member');
       }
+      return json;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['staff', 'roster'] });
+    },
+  });
+}
+
+export function useRemoveStaff() {
+  const queryClient = useQueryClient();
+
+  return useMutation<{ success: boolean; message: string }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await fetch(`/api/staff/${id}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Failed to remove staff member');
       return json;
     },
     onSuccess: () => {

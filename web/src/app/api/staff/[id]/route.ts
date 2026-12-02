@@ -209,11 +209,14 @@ export async function DELETE(
       });
     }
 
-    // Set role to customer or remove
-    await supabase
+    // Leaving the roster = back to a (banned) customer row, so past work keeps its name
+    const { error: roleErr } = await supabase
       .from('customers')
       .update({ role: 'customer' })
       .eq('id', id);
+    if (roleErr) {
+      return NextResponse.json({ error: 'Could not remove this staff member.' }, { status: 500 });
+    }
 
     // Record immutable admin audit log (F008, PR-24)
     await recordAdminAction(supabase, {
