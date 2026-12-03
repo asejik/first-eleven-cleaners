@@ -190,13 +190,15 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: var(--space-2);
+  /* the logo file has about 3px of its own space on the left */
+  gap: 2px;
   margin-top: var(--space-6);
   font-size: var(--text-xs);
   color: var(--color-gray-400);
 }
 
 .credit img {
+  display: block;
   height: 28px;
   width: auto;
 }
