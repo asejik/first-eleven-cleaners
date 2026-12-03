@@ -150,8 +150,10 @@ export function Footer() {
 
         <p className={styles.credit}>
           Website developed by
-          {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG */}
-          <img src="/asejik-logo-on-dark.svg" alt="Asejik" height={28} loading="lazy" />
+          <a href="https://asejik.com" target="_blank" rel="noopener">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG */}
+            <img src="/asejik-logo-on-dark.svg" alt="Asejik" height={28} loading="lazy" />
+          </a>
         </p>
       </div>
     </footer>
