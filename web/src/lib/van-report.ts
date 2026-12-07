@@ -60,7 +60,8 @@ const COLLECTED = new Set(['charged', 'refunded']);
 export function buildVanReport(
   { events, vanOrders, customers, customerOrders }: { events: EventRow[]; vanOrders: VanOrderRow[]; customers: VanCustomerRow[]; customerOrders: CustomerOrderRow[] },
   days: number,
-  since: string | null
+  since: string | null,
+  source: string = VAN_SOURCE
 ): VanReport {
   const unique = (event: string, channel?: MarketingChannel) =>
     new Set(events.filter((e) => e.event === event && (!channel || e.channel === channel)).map((e) => e.visitor_id)).size;
@@ -86,7 +87,7 @@ export function buildVanReport(
   }
 
   return {
-    source: VAN_SOURCE,
+    source,
     days,
     since,
     visitors: unique('visit'),
@@ -105,11 +106,12 @@ export function buildVanReport(
   };
 }
 
-export async function loadVanReport(supabase: AdminClient, days: number, now: Date = new Date()): Promise<VanReport> {
+/** Also each printed piece's report (PRINT_SOURCES): the same steps, by its source. */
+export async function loadVanReport(supabase: AdminClient, days: number, now: Date = new Date(), source: string = VAN_SOURCE): Promise<VanReport> {
   const since = days > 0 ? new Date(now.getTime() - days * 86_400_000).toISOString() : null;
-  let eventsQuery = supabase.from('marketing_events').select('channel, event, visitor_id').eq('source', VAN_SOURCE);
-  let ordersQuery = supabase.from('orders').select('customer_id, status, marketing_channel').eq('marketing_source', VAN_SOURCE);
-  let customersQuery = supabase.from('customers').select('id, marketing_channel').eq('marketing_source', VAN_SOURCE);
+  let eventsQuery = supabase.from('marketing_events').select('channel, event, visitor_id').eq('source', source);
+  let ordersQuery = supabase.from('orders').select('customer_id, status, marketing_channel').eq('marketing_source', source);
+  let customersQuery = supabase.from('customers').select('id, marketing_channel').eq('marketing_source', source);
   if (since) {
     eventsQuery = eventsQuery.gte('created_at', since);
     ordersQuery = ordersQuery.gte('created_at', since);
@@ -125,5 +127,5 @@ export async function loadVanReport(supabase: AdminClient, days: number, now: Da
     if (error) throw error;
     customerOrders = data ?? [];
   }
-  return buildVanReport({ events: events.data ?? [], vanOrders: vanOrders.data ?? [], customers: customers.data ?? [], customerOrders }, days, since);
+  return buildVanReport({ events: events.data ?? [], vanOrders: vanOrders.data ?? [], customers: customers.data ?? [], customerOrders }, days, since, source);
 }

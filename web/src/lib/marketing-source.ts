@@ -12,7 +12,8 @@ import { reportError } from '@/lib/error-reporting';
  */
 type AdminClient = ReturnType<typeof createAdminClient>;
 
-export const VAN_SOURCE = 'VAN-01';
+import { VAN_SOURCE, MARKETING_SOURCES } from '@/lib/marketing-sources';
+export { VAN_SOURCE, PRINT_SOURCES, MARKETING_SOURCES, SOURCE_LABELS, type PrintPiece } from '@/lib/marketing-sources';
 export const MARKETING_CHANNELS = ['qr', 'text', 'typed'] as const;
 export type MarketingChannel = (typeof MARKETING_CHANNELS)[number];
 export type MarketingEvent = 'visit' | 'book_click' | 'text_in';
@@ -39,13 +40,13 @@ export function channelFromVia(via: string | null | undefined): MarketingChannel
 
 const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function sourceCookieValue(channel: MarketingChannel, visitorId: string): string {
-  return `${VAN_SOURCE}.${channel}.${visitorId}`;
+export function sourceCookieValue(channel: MarketingChannel, visitorId: string, source: string = VAN_SOURCE): string {
+  return `${source}.${channel}.${visitorId}`;
 }
 
 export function parseSourceCookie(raw: string | null | undefined): (Attribution & { visitorId: string }) | null {
   const [source, channel, visitorId] = String(raw ?? '').split('.');
-  if (source !== VAN_SOURCE) return null;
+  if (!MARKETING_SOURCES.includes(source)) return null;
   if (!(MARKETING_CHANNELS as readonly string[]).includes(channel)) return null;
   if (!VISITOR_ID.test(visitorId ?? '')) return null;
   return { source, channel: channel as MarketingChannel, visitorId };
@@ -83,12 +84,18 @@ export function pickupReply(baseUrl: string): string {
 
 export async function recordMarketingEvent(
   supabase: AdminClient,
-  { channel, event, visitorId, now = new Date() }: { channel: MarketingChannel; event: MarketingEvent; visitorId: string; now?: Date }
+  {
+    channel,
+    event,
+    visitorId,
+    source = VAN_SOURCE,
+    now = new Date(),
+  }: { channel: MarketingChannel; event: MarketingEvent; visitorId: string; source?: string; now?: Date }
 ): Promise<void> {
   const { error } = await supabase
     .from('marketing_events')
-    .insert({ source: VAN_SOURCE, channel, event, visitor_id: visitorId, created_at: now.toISOString() });
-  if (error) reportError('marketing-source', error, { details: `Van ${event} (${channel}) not recorded` });
+    .insert({ source, channel, event, visitor_id: visitorId, created_at: now.toISOString() });
+  if (error) reportError('marketing-source', error, { details: `${source} ${event} (${channel}) not recorded` });
 }
 
 /** Where a booking came from: the van cookie, else a PICKUP text from this phone in the last 60 days */
