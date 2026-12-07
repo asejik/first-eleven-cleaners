@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card } from '@/components/ui';
 import type { VanReport } from '@/lib/van-report';
+import { MARKETING_SOURCES, SOURCE_LABELS, VAN_SOURCE } from '@/lib/marketing-sources';
 
 /**
  * The van report, VAN-01 (client 2026-10-23): "Someone sees the van, scans or texts, books a
@@ -24,16 +25,28 @@ const RANGES = [
 
 export function VanReportPanel() {
   const [days, setDays] = useState(30);
+  const [source, setSource] = useState(VAN_SOURCE);
+  const isVan = source === VAN_SOURCE;
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['van-report', days],
+    queryKey: ['van-report', days, source],
     queryFn: async (): Promise<VanReport> => {
-      const res = await fetch(`/api/mission-control/van-report?days=${days}`);
+      const res = await fetch(`/api/mission-control/van-report?days=${days}&source=${source}`);
       if (!res.ok) throw new Error('Could not load the van report');
       return res.json();
     },
   });
 
-  const rows: [string, string | number, string][] = data
+  // A printed piece's QR code goes straight to booking: no channels, texts or "Schedule" taps
+  const printRows = (d: VanReport): [string, string | number, string][] => [
+    ['Scanned the code', d.visitors, `${d.pageViews} scans in all`],
+    ['Completed a booking', d.bookings, d.cancelledBookings ? `${d.cancelledBookings} cancelled, not counted` : ''],
+    ['New customers', d.newCustomers, 'first order from this piece'],
+    ['Paying customers', d.payingCustomers, 'new customers whose card has been charged'],
+    ['Revenue', usd(d.revenue), 'everything those customers have paid, less refunds'],
+  ];
+  const rows: [string, string | number, string][] = data && !isVan
+    ? printRows(data)
+    : data
     ? [
         ['Visited the van page', data.visitors, `${data.pageViews} page views in all`],
         ['  came by the QR code', data.visitorsByChannel.qr, ''],
@@ -58,10 +71,20 @@ export function VanReportPanel() {
 
   return (
     <Card variant="bordered" padding="lg" style={card}>
-      <h3 style={{ ...title, fontSize: '16px' }}>🚐 Van wrap ({data?.source ?? 'VAN-01'})</h3>
+      <h3 style={{ ...title, fontSize: '16px' }}>
+        Van and print ({SOURCE_LABELS[source]}, {source})
+      </h3>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '8px 0' }}>
+        {MARKETING_SOURCES.map((s) => (
+          <Button key={s} variant={s === source ? 'outlineGold' : 'outlineLight'} size="sm" onClick={() => setSource(s)} aria-pressed={s === source}>
+            {SOURCE_LABELS[s]}
+          </Button>
+        ))}
+      </div>
       <p style={small}>
         Visitors are counted once per phone or browser, texters once per number, and customers once each. A booking is stamped VAN-01 when it comes from the van page (even after
-        looking at other pages, for 60 days) or from a number that texted PICKUP in the last 60 days.
+        looking at other pages, for 60 days) or from a number that texted PICKUP in the last 60 days. A printed piece&apos;s QR code works the same way; the first piece or van
+        visit on a phone is the one that counts.
       </p>
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', margin: '12px 0' }}>
         <span style={{ color: '#cbd5e1', fontSize: '13px' }}>Show</span>
