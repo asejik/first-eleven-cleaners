@@ -2,6 +2,7 @@ import type { createAdminClient } from '@/lib/supabase/admin';
 import { recordRepConversion } from '@/lib/rep-payouts';
 import { getSquareConfig, chargeCardOnFile, getPayment } from '@/lib/square';
 import { reportError } from '@/lib/error-reporting';
+import { rewardReferralIfDue } from '@/lib/referrals';
 
 /**
  * Recovering orders on Payment Hold (P03 PR-04). Intake marks an order `failed` when the
@@ -165,6 +166,8 @@ export async function chargeHeldOrder(
   });
   // Now captured: a rep-coded first order is verified (client 2026-10-14)
   await recordRepConversion(supabase, order.id);
+  // A referred first order delivered before it was paid: the referrer's $15 lands now (2026-12-18)
+  await rewardReferralIfDue(supabase, order.id, 'payments/recovery');
   return { ok: true, paymentId, amount };
 }
 
@@ -246,5 +249,7 @@ export async function markHeldOrderPaid(
     triggered_by: actorLabel,
   });
   await recordRepConversion(supabase, order.id);
+  // A referred first order delivered before it was paid: the referrer's $15 lands now (2026-12-18)
+  await rewardReferralIfDue(supabase, order.id, 'payments/recovery');
   return { ok: true, paymentId, amount };
 }

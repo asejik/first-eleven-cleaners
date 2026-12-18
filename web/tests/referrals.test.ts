@@ -99,11 +99,13 @@ import {
   rewardReferralForDeliveredOrder,
   applyCreditToOrder,
   creditBalance,
+  homeKey,
 } from '@/lib/referrals';
 import { POST as bookingPOST } from '@/app/api/bookings/route';
 import { POST as validatePOST } from '@/app/api/promo/validate/route';
 import { GET as referralLinkGET } from '@/app/r/[code]/route';
 import { chatPriceList } from '@/lib/ai/price-list';
+import { markHeldOrderPaid } from '@/lib/payment-recovery';
 
 const supabase = admin as never;
 const originalEnv = { ...process.env };
@@ -195,6 +197,7 @@ describe('Booking with a friend\'s code', () => {
 describe('The referrer earns $15 when the order is delivered, and credit is used at intake', () => {
   it('rewarded once, and told', async () => {
     db.referrals = [{ id: 'ref-1', referrer_customer_id: 'friend-1', referred_customer_id: 'c-new', referred_order_id: 'o-first', status: 'pending' }];
+    db.orders = [{ id: 'o-first', customer_id: 'c-new', status: 'delivered', payment_status: 'charged' }];
     expect(await rewardReferralForDeliveredOrder(supabase, 'o-first')).toBe(true);
     expect(await rewardReferralForDeliveredOrder(supabase, 'o-first')).toBe(false);
     expect(await creditBalance(supabase, 'friend-1')).toBe(15);
@@ -393,5 +396,118 @@ describe('The $15 card: any rep code gives a new customer $15 off', () => {
     expect(await (await validate({ intro: true, email: 'nina@example.com' })).json()).toMatchObject({ valid: true, discount_value: 15 });
     expect((await book('', { rep_code: '1D-W1-KO' })).status).toBe(200);
     expect(db.orders[0]).toMatchObject({ rep_code: '1D-W1-JM', intro_discount: 15 });
+  });
+});
+
+// Client 2026-12-18: "Credit the customer who shared the card. Yes." and "The 'Who gave you
+// this card?' step should take the number quietly and never show whose it is. The sharer's
+// credit should land once the first order is delivered and paid."
+describe('The $15 card: the customer who shared it earns $15', () => {
+  beforeEach(() => {
+    db.territories = [{ id: '1D', name: 'Plano', zone_id: 'zone_1' }];
+    db.reps = [{ code: '1D-W1-DR', territory_id: '1D', rep_name: 'Dee R', kind: 'driver', active: true }];
+    db.customers.push({ id: 'sharer-1', email: 'sam@example.com', phone: '+14695550123', full_name: 'Sam Share', role: 'customer', auth_id: 'auth-sam', sms_consent: true });
+    db.orders = [{ id: 'o-sam', customer_id: 'sharer-1', status: 'delivered', payment_status: 'charged' }];
+  });
+  const bookWithCard = (sharerPhone: string, extra: Row = {}) => book('', { rep_code: '1D-W1-DR', card_sharer_phone: sharerPhone, ...extra });
+  const cardReferrals = () => (db.referrals || []).filter((r) => r.source === 'card');
+
+  it("records the sharer quietly: the answer is the same whether the number matched or not", async () => {
+    const matched = await (await bookWithCard('(469) 555-0123')).json();
+    const order = db.orders.find((o) => o.customer_id !== 'sharer-1')!;
+    expect(cardReferrals()).toEqual([expect.objectContaining({ referrer_customer_id: 'sharer-1', referred_order_id: order.id, code: '1D-W1-DR', status: 'pending' })]);
+    expect(JSON.stringify(matched)).not.toMatch(/Sam|sharer|4695550123/);
+  });
+
+  it('an unmatched number is dropped and never stored', async () => {
+    expect((await bookWithCard('972 555 0777')).status).toBe(200);
+    expect(cardReferrals()).toEqual([]);
+    expect(JSON.stringify(db)).not.toContain('5550777');
+  });
+
+  it('only a customer with a delivered order, who is not the booker', async () => {
+    // No delivered order yet
+    db.orders = [{ id: 'o-sam', customer_id: 'sharer-1', status: 'in_cleaning' }];
+    await bookWithCard('4695550123');
+    expect(cardReferrals()).toEqual([]);
+  });
+
+  it('never the booker: same phone, same email or same address', async () => {
+    db.customers.push({ id: 'twin', email: 'nina@example.com', phone: '+12145550188', role: 'customer', auth_id: null });
+    db.orders.push({ id: 'o-twin', customer_id: 'twin', status: 'cancelled' });
+    db.orders.push({ id: 'o-twin2', customer_id: 'other', status: 'cancelled' });
+    // The booker's own number
+    await bookWithCard('2145550101');
+    // The sharer at the booker's address
+    db.addresses = [{ id: 'a-sam', customer_id: 'sharer-1', street: '9 ELM STREET', zip: '75024' }];
+    await bookWithCard('4695550123');
+    expect(cardReferrals()).toEqual([]);
+  });
+
+  it('one home however it is typed; a neighbour in another apartment is someone else', async () => {
+    expect(homeKey({ street: '123 Main St', zip: '75024' })).toBe(homeKey({ street: '123 main street.', zip: '75024-1234' }));
+    expect(homeKey({ street: '123 N Main St', unit: 'Apt 4', zip: '75024' })).toBe(homeKey({ street: '123 Main Street', unit: '#4', zip: '75024' }));
+    expect(homeKey({ street: '123 Main St', unit: 'Apt 4', zip: '75024' })).not.toBe(homeKey({ street: '123 Main St', unit: 'Apt 5', zip: '75024' }));
+
+    db.addresses = [{ id: 'a-sam', customer_id: 'sharer-1', street: '9 Elm Street', unit: 'Apt 2', zip: '75024' }];
+    await bookWithCard('4695550123', { address: { street: '9 Elm St', unit: 'Apt 3', city: 'Plano', state: 'TX', zip: '75024' } });
+    expect(cardReferrals()).toHaveLength(1);
+  });
+
+  it('the sharer needs a delivered order they paid for', async () => {
+    db.orders = [{ id: 'o-sam', customer_id: 'sharer-1', status: 'delivered', payment_status: 'failed' }];
+    await bookWithCard('4695550123');
+    expect(cardReferrals()).toEqual([]);
+  });
+
+  it('a sharer with the same email as the booker is the booker', async () => {
+    const sam = db.customers.find((c) => c.id === 'sharer-1')!;
+    sam.email = 'NINA@example.com';
+    sam.auth_id = null;
+    await book('', { rep_code: '1D-W1-DR', card_sharer_phone: '4695550123', customer: { full_name: 'Nina New', email: 'nina@example.com', phone: '2145550101' } });
+    expect(cardReferrals()).toEqual([]);
+  });
+
+  it('not for staff, a returning customer, or with no rep code', async () => {
+    db.customers.find((c) => c.id === 'sharer-1')!.role = 'driver';
+    await bookWithCard('4695550123');
+    expect(cardReferrals()).toEqual([]);
+    db.customers.find((c) => c.id === 'sharer-1')!.role = 'customer';
+    await book('', { card_sharer_phone: '4695550123' });
+    expect(cardReferrals()).toEqual([]);
+    // Now Nina has an order: she is returning
+    await bookWithCard('4695550123');
+    expect(cardReferrals()).toEqual([]);
+  });
+
+  it("a friend's code is the referral; the card's number is ignored", async () => {
+    await book('RILEY7K3Q', { rep_code: '1D-W1-DR', card_sharer_phone: '4695550123' });
+    expect(db.referrals).toEqual([expect.objectContaining({ referrer_customer_id: 'friend-1', source: 'code' })]);
+  });
+
+  it('the credit lands once the first order is delivered and paid, with its own message', async () => {
+    await bookWithCard('4695550123');
+    const order = db.orders.find((o) => o.customer_id !== 'sharer-1')!;
+    order.status = 'delivered';
+    order.payment_status = 'failed';
+    expect(await rewardReferralForDeliveredOrder(supabase, order.id as string)).toBe(false);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+
+    // Paid later through Payment Needed: the credit lands then
+    order.total = 50;
+    const paid = await markHeldOrderPaid(supabase, order as never, { squarePaymentId: 'sq_pay_12345678', actorLabel: 'Owner' });
+    expect(paid.ok).toBe(true);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(15);
+    expect(contact).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining('shared your card') }));
+  });
+
+  it('paid but not yet delivered: no credit until delivery', async () => {
+    await bookWithCard('4695550123');
+    const order = db.orders.find((o) => o.customer_id !== 'sharer-1')!;
+    order.status = 'in_cleaning';
+    order.payment_status = 'charged';
+    expect(await rewardReferralForDeliveredOrder(supabase, order.id as string)).toBe(false);
+    order.status = 'delivered';
+    expect(await rewardReferralForDeliveredOrder(supabase, order.id as string)).toBe(true);
   });
 });
