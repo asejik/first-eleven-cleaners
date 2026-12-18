@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     const thisWeek = payoutWeekOf(new Date());
     const [{ data: customers }, { data: conversions }, ...reports] = await Promise.all([
       supabase.from('customers').select('id, full_name, rep_code, rep_code_at').in('rep_code', codes).order('rep_code_at', { ascending: false }).limit(500),
-      supabase.from('rep_conversions').select('customer_id, captured_at, refunded_at').in('rep_code', codes).limit(5000),
+      supabase.from('rep_conversions').select('customer_id, captured_at, refunded_at, charged_back_at').in('rep_code', codes).limit(5000),
       buildPayoutReport(supabase, thisWeek),
       buildPayoutReport(supabase, lastClosedWeek()),
     ]);
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         return {
           week: report.week,
           weekEnd: report.weekEnd,
-          rows: rows.map((r) => ({ code: r.code, signups: r.signups, verified: r.verified + r.cardConversions, startingXi: r.startingXi, amount: r.amount })),
+          rows: rows.map((r) => ({ code: r.code, signups: r.signups, verified: r.verified + r.cardConversions, startingXi: r.startingXi, chargebacks: r.chargebacks, deduction: r.deduction, amount: r.amount })),
           total: Math.round(rows.reduce((sum, r) => sum + r.amount, 0) * 100) / 100,
         };
       }),

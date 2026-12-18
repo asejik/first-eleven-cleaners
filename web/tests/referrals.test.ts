@@ -91,6 +91,8 @@ vi.mock('@/lib/rate-limiter', () => ({ checkRateLimitAsync: async () => ({ allow
 vi.mock('@/lib/messaging', () => ({ messagingService: { dispatchStageNotification: async () => ({ success: true }) } }));
 const contact = vi.fn(async () => ({ ok: true }));
 vi.mock('@/lib/messaging/contact', () => ({ sendContactMessage: (...a: unknown[]) => contact(...(a as [])), sendSms: async () => ({ ok: true }) }));
+const { reportErrorSpy } = vi.hoisted(() => ({ reportErrorSpy: vi.fn() }));
+vi.mock('@/lib/error-reporting', async (original) => ({ ...(await original<Record<string, unknown>>()), reportError: reportErrorSpy }));
 
 import {
   makeReferralCode,
@@ -100,7 +102,10 @@ import {
   applyCreditToOrder,
   creditBalance,
   homeKey,
+  reverseReferralForOrder,
 } from '@/lib/referrals';
+import { refundOrder } from '@/lib/refunds';
+import { POST as squareWebhookPOST } from '@/app/api/payments/webhook/route';
 import { POST as bookingPOST } from '@/app/api/bookings/route';
 import { POST as validatePOST } from '@/app/api/promo/validate/route';
 import { GET as referralLinkGET } from '@/app/r/[code]/route';
@@ -115,6 +120,7 @@ beforeEach(() => {
   db.referral_codes = [{ customer_id: 'friend-1', code: 'RILEY7K3Q' }];
   signedInAuthId = null;
   contact.mockClear();
+  reportErrorSpy.mockClear();
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://abc.supabase.co';
   delete process.env.SQUARE_ACCESS_TOKEN;
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -509,5 +515,128 @@ describe('The $15 card: the customer who shared it earns $15', () => {
     expect(await rewardReferralForDeliveredOrder(supabase, order.id as string)).toBe(false);
     order.status = 'delivered';
     expect(await rewardReferralForDeliveredOrder(supabase, order.id as string)).toBe(true);
+  });
+});
+
+describe('The $15 back: a full refund or a lost chargeback (client 2026-12-18)', () => {
+  const setup = (status: 'pending' | 'rewarded' = 'rewarded') => {
+    db.customers.push({ id: 'sharer-1', email: 'sam@example.com', phone: '+14695550123', full_name: 'Sam Share', role: 'customer' });
+    db.orders = [
+      { id: 'o-new', order_number: 'F11-2026-NEW1', customer_id: 'new-1', status: 'delivered', payment_status: 'charged', payment_id: 'PAY_NEW', total: 60, refunded_amount: 0 },
+    ];
+    db.referrals = [{ id: 'ref-1', referrer_customer_id: 'sharer-1', referred_customer_id: 'new-1', referred_order_id: 'o-new', code: '1D-W1-DR', status, source: 'card' }];
+    db.customer_credits = status === 'rewarded' ? [{ id: 'cr-1', customer_id: 'sharer-1', amount: 15, reason: 'referral_reward', referral_id: 'ref-1' }] : [];
+    db.rep_conversions = [{ id: 'rc-1', customer_id: 'new-1', order_id: 'o-new', rep_code: '1D-W1-DR', captured_at: '2026-12-01T15:00:00.000Z', refunded_at: null, charged_back_at: null }];
+  };
+  const order = () => db.orders.find((o) => o.id === 'o-new')! as never;
+  const reversals = () => db.customer_credits.filter((c) => c.reason === 'referral_reversed');
+  // Square's own shape: state changes come as dispute.state.updated, the payment under disputed_payment
+  const dispute = (state: string, type = 'dispute.state.updated', paymentId = 'PAY_NEW') =>
+    squareWebhookPOST(
+      new Request('http://localhost/api/payments/webhook', {
+        method: 'POST',
+        body: JSON.stringify({ type, data: { type: 'dispute', id: 'DP_9', object: { dispute: { id: 'DP_9', disputed_payment: { payment_id: paymentId }, state, amount_money: { amount: 6000 } } } } }),
+      })
+    );
+  const shortAlert = () => reportErrorSpy.mock.calls.find((c) => String(c[0]).startsWith('referrals/reverse/'));
+
+  it("a full refund takes the sharer's $15 back off their unused credit, once", async () => {
+    setup();
+    const refund = await refundOrder(supabase, order(), { amount: 60, idempotencyKey: 'claim-1', reason: 'Make It Right', actorLabel: 'Owner' });
+    expect(refund.ok).toBe(true);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+    expect(reversals()).toEqual([expect.objectContaining({ customer_id: 'sharer-1', amount: -15, referral_id: 'ref-1', order_id: 'o-new' })]);
+    expect(db.referrals[0].status).toBe('void');
+    // Square's webhook re-syncs the same refund later: nothing more is taken
+    expect(await reverseReferralForOrder(supabase, 'o-new', 'refund')).toBe('none');
+    expect(reversals()).toHaveLength(1);
+  });
+
+  it('a partial refund leaves the $15 where it is', async () => {
+    setup();
+    await refundOrder(supabase, order(), { amount: 20, idempotencyKey: 'claim-2', reason: 'One shirt', actorLabel: 'Owner' });
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(15);
+    expect(db.referrals[0].status).toBe('rewarded');
+  });
+
+  it('credit already spent: only what is left comes back, and the owner gets an alert the customer never sees', async () => {
+    setup();
+    db.customer_credits.push({ id: 'cr-2', customer_id: 'sharer-1', amount: -10, reason: 'used', order_id: 'o-sam-2' });
+    expect(await reverseReferralForOrder(supabase, 'o-new', 'refund')).toBe('short');
+    expect(reversals()).toEqual([expect.objectContaining({ amount: -5 })]);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+    const [, message, opts] = shortAlert()!;
+    expect(opts).toEqual({ alert: true });
+    expect(String(message)).toContain('F11-2026-NEW1');
+    expect(String(message)).toContain('$10.00 of the $15');
+    expect(String(message)).toContain('shared the card');
+    expect(String(message)).not.toContain('Sam');
+    // Nothing on the order's timeline, which its customer can read
+    expect(db.order_events ?? []).toEqual([]);
+  });
+
+  it('all of it spent: nothing to take, still noted, never a negative balance', async () => {
+    setup();
+    db.customer_credits.push({ id: 'cr-2', customer_id: 'sharer-1', amount: -15, reason: 'used', order_id: 'o-sam-2' });
+    expect(await reverseReferralForOrder(supabase, 'o-new', 'chargeback')).toBe('short');
+    expect(reversals()).toEqual([]);
+    expect(String(shortAlert()![1])).toMatch(/charged back.*\$15\.00 of the \$15/);
+  });
+
+  it('refunded just as the $15 landed (granted, status not yet moved): it still comes back', async () => {
+    setup('pending');
+    db.customer_credits.push({ id: 'cr-1', customer_id: 'sharer-1', amount: 15, reason: 'referral_reward', referral_id: 'ref-1' });
+    expect(await reverseReferralForOrder(supabase, 'o-new', 'refund')).toBe('reversed');
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+  });
+
+  it('refunded before the $15 landed: the referral is voided and never pays', async () => {
+    setup('pending');
+    await refundOrder(supabase, order(), { amount: 60, idempotencyKey: 'claim-3', reason: 'Lost item', actorLabel: 'Owner' });
+    expect(db.referrals[0].status).toBe('void');
+    expect(await rewardReferralForDeliveredOrder(supabase, 'o-new')).toBe(false);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+  });
+
+  it("a lost chargeback takes the $15 back and notes it for the rep's payout, once however often Square sends it", async () => {
+    setup();
+    expect((await dispute('EVIDENCE_REQUIRED', 'dispute.created')).status).toBe(200);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(15);
+    expect(db.rep_conversions[0].charged_back_at).toBeNull();
+
+    expect((await dispute('LOST')).status).toBe(200);
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+    const lostAt = db.rep_conversions[0].charged_back_at;
+    expect(lostAt).toEqual(expect.any(String));
+
+    await dispute('LOST');
+    expect(reversals()).toHaveLength(1);
+    expect(db.rep_conversions[0].charged_back_at).toBe(lostAt);
+  });
+
+  it('a dispute won, or accepted without a fight', async () => {
+    setup();
+    await dispute('WON');
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(15);
+    await dispute('ACCEPTED');
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+  });
+
+  it("a friend's code comes back off the same way", async () => {
+    setup();
+    db.referrals[0].source = 'code';
+    db.referrals[0].referrer_customer_id = 'friend-1';
+    db.customer_credits[0].customer_id = 'friend-1';
+    db.customer_credits.push({ id: 'cr-2', customer_id: 'friend-1', amount: -15, reason: 'used', order_id: 'o-riley' });
+    expect(await reverseReferralForOrder(supabase, 'o-new', 'refund')).toBe('short');
+    expect(String(shortAlert()![1])).toContain('the referring customer');
+  });
+
+  it('a chargeback on a top-up payment finds its order through order_payments', async () => {
+    setup();
+    db.order_payments = [{ id: 'op-1', order_id: 'o-new', square_payment_id: 'PAY_TOPUP', kind: 'top_up', amount: 12, status: 'completed' }];
+    await dispute('LOST', 'dispute.state.updated', 'PAY_TOPUP');
+    expect(await creditBalance(supabase, 'sharer-1')).toBe(0);
+    expect(db.rep_conversions[0].charged_back_at).toEqual(expect.any(String));
   });
 });

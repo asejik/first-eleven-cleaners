@@ -65,6 +65,20 @@ describe('Dispute alerts (PR-30)', () => {
     expect(note).toContain('$56.83');
   });
 
+  it("Square's own shape: dispute.state.updated, with the payment under disputed_payment", async () => {
+    const res = await POST(
+      new Request('http://localhost/api/payments/webhook', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'dispute.state.updated',
+          data: { type: 'dispute', id: 'DP_2', object: { dispute: { id: 'DP_2', disputed_payment: { payment_id: 'PAY_1' }, state: 'PROCESSING', amount_money: { amount: 5683 } } } },
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(reportError).toHaveBeenCalledWith('payments/dispute/DP_2', expect.stringContaining('F11-2026-DISP0001'), expect.objectContaining({ alert: true }));
+  });
+
   it('a repeated event for the same dispute state does not alert again', async () => {
     existingEvent = { id: 'ev-1' };
     await dispute('EVIDENCE_REQUIRED');

@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { checkRateLimitAsync, getClientIp } from '@/lib/rate-limiter';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { recordRepConversion } from '@/lib/rep-payouts';
-import { rewardReferralIfDue } from '@/lib/referrals';
+import { markRepConversionChargedBack, recordRepConversion } from '@/lib/rep-payouts';
+import { reverseReferralIfDue, rewardReferralIfDue } from '@/lib/referrals';
 import { getAppBaseUrl } from '@/lib/constants';
 import { apiError } from '@/lib/api-errors';
 import { syncOrderRefundStateFromSquare } from '@/lib/refunds';
@@ -31,6 +31,9 @@ function verifySquareSignature(
     return false;
   }
 }
+
+/** Square dispute states where the money is gone: lost, or accepted without a fight. */
+const LOST_DISPUTE_STATES = new Set(['LOST', 'ACCEPTED']);
 
 export async function POST(request: Request) {
   try {
@@ -198,11 +201,15 @@ export async function POST(request: Request) {
         break;
       }
 
+      // Square sends dispute.created and dispute.state.updated (the bank's WON or LOST comes in
+      // the second); the older names are kept in case an account still sends them
       case 'dispute.created':
+      case 'dispute.state.updated':
+      case 'dispute.state.changed':
       case 'dispute.updated':
       case 'dispute.closed': {
         const disputeObj = payload.data?.object?.dispute;
-        const paymentId = disputeObj?.payment_id;
+        const paymentId = disputeObj?.disputed_payment?.payment_id || disputeObj?.payment_id;
         const disputeState = disputeObj?.state || 'OPEN';
         const disputeId = disputeObj?.id || '';
         const disputeAmount = disputeObj?.amount_money?.amount
@@ -210,13 +217,28 @@ export async function POST(request: Request) {
           : null;
 
         if (paymentId) {
-          const { data: matchedOrder } = await supabase
+          let { data: matchedOrder } = await supabase
             .from('orders')
             .select('id, order_number, status')
             .eq('payment_id', paymentId)
             .maybeSingle();
+          if (!matchedOrder) {
+            // A top-up or later charge: recorded against the order in order_payments
+            const { data: payment } = await supabase.from('order_payments').select('order_id').eq('square_payment_id', paymentId).maybeSingle();
+            if (payment?.order_id) {
+              ({ data: matchedOrder } = await supabase.from('orders').select('id, order_number, status').eq('id', payment.order_id).maybeSingle());
+            }
+          }
 
           if (matchedOrder) {
+            // Lost (or accepted): the rep's commission comes off in this payout week and a
+            // referral's $15 comes back off (client 2026-12-18). Both happen once, however
+            // many times Square sends the dispute.
+            if (LOST_DISPUTE_STATES.has(disputeState)) {
+              await markRepConversionChargedBack(supabase, matchedOrder.id);
+              await reverseReferralIfDue(supabase, matchedOrder.id, 'chargeback', 'payments/dispute');
+            }
+
             const { data: existingDisputeEvent } = await supabase
               .from('order_events')
               .select('id')

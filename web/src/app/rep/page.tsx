@@ -13,7 +13,7 @@ interface RepData {
   weeks: Array<{
     week: string;
     weekEnd: string;
-    rows: Array<{ code: string; signups: number; verified: number; startingXi: number[]; amount: number }>;
+    rows: Array<{ code: string; signups: number; verified: number; startingXi: number[]; chargebacks: number; deduction: number; amount: number }>;
     total: number;
   }>;
 }
@@ -66,7 +66,10 @@ function RepDashboard() {
                       {r.verified}
                       {r.startingXi.length > 0 && ` (Starting XI #${r.startingXi.join(', #')})`}
                     </td>
-                    <td>${r.amount.toFixed(2)}</td>
+                    <td>
+                      ${r.amount.toFixed(2)}
+                      {r.chargebacks > 0 && ` (after $${r.deduction.toFixed(2)} taken back for ${r.chargebacks} chargeback${r.chargebacks > 1 ? 's' : ''})`}
+                    </td>
                   </tr>
                 ))}
               </tbody>
