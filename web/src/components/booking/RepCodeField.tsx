@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui';
+import { INTRO_ACCEPTED_LINE } from '@/lib/intro-offer';
 
 /**
  * The optional "Rep code" box at signup and booking (client 2026-10-14). It checks the code as
@@ -44,7 +45,7 @@ export function RepCodeField({ id, value, onChange }: { id: string; value: strin
         !value.trim()
           ? 'Met one of our team? Enter the code from their card.'
           : checked?.valid
-            ? '✓ Rep code accepted'
+            ? `✓ ${INTRO_ACCEPTED_LINE}`
             : checked
               ? "We don't recognize that code. Check it, or leave it blank."
               : undefined

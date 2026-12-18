@@ -196,6 +196,7 @@ export default function BookingPage() {
             handleApplyPromo={b.handleApplyPromo}
             promoNotice={b.promoNotice}
             orderTwoDiscount={b.orderTwoDiscount}
+            introDiscount={b.introDiscount}
             repCode={b.repCode}
             setRepCode={b.setRepCode}
             subtotal={b.subtotal}

@@ -150,6 +150,8 @@ CREATE TABLE IF NOT EXISTS orders (
   -- Referral (Give $15 / Get $15) and account credit used on this order (20261010)
   referral_code VARCHAR(20),
   referral_discount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  -- The $15 card (20261218): a new customer's $15 off from a rep code
+  intro_discount NUMERIC(10, 2) NOT NULL DEFAULT 0,
   credit_applied NUMERIC(10, 2) NOT NULL DEFAULT 0,
   -- Match-Ready Check (20261014): weighed before it existed (no items 1-5), and the owner's override
   match_ready_intake_exempt BOOLEAN NOT NULL DEFAULT false,
@@ -889,6 +891,8 @@ CREATE TABLE IF NOT EXISTS referrals (
   referred_order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
   code VARCHAR(20) NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'rewarded', 'void')),
+  -- A friend's own code, or "Who gave you this card?" (20261218)
+  source VARCHAR(10) NOT NULL DEFAULT 'code' CONSTRAINT referrals_source_check CHECK (source IN ('code', 'card')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   rewarded_at TIMESTAMPTZ
 );
@@ -901,7 +905,8 @@ CREATE TABLE IF NOT EXISTS customer_credits (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
   amount NUMERIC(10, 2) NOT NULL CHECK (amount <> 0),
-  reason VARCHAR(30) NOT NULL CHECK (reason IN ('referral_reward', 'make_it_right', 'used', 'adjustment')),
+  reason VARCHAR(30) NOT NULL CONSTRAINT customer_credits_reason_check
+    CHECK (reason IN ('referral_reward', 'make_it_right', 'used', 'adjustment', 'referral_reversed')),
   order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
   referral_id UUID REFERENCES referrals(id) ON DELETE SET NULL,
   note TEXT,
@@ -912,6 +917,7 @@ CREATE INDEX IF NOT EXISTS idx_customer_credits_customer ON customer_credits(cus
 -- A reward is granted once per referral, and credit is used once per order
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_credits_one_reward ON customer_credits(referral_id) WHERE reason = 'referral_reward';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_credits_one_use ON customer_credits(order_id) WHERE reason = 'used';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_credits_one_reversal ON customer_credits(referral_id) WHERE reason = 'referral_reversed';
 ALTER TABLE customer_credits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON customer_credits FROM anon, authenticated;
 GRANT ALL ON customer_credits TO service_role;
@@ -1209,7 +1215,9 @@ CREATE TABLE IF NOT EXISTS rep_conversions (
   rep_kind VARCHAR(10) NOT NULL CHECK (rep_kind IN ('field', 'driver')),
   territory_id VARCHAR(10) REFERENCES territories(id) ON UPDATE CASCADE ON DELETE SET NULL,
   captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  refunded_at TIMESTAMPTZ
+  refunded_at TIMESTAMPTZ,
+  -- A lost chargeback (20261218): the commission comes off in that week
+  charged_back_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_rep_conversions_captured ON rep_conversions(captured_at);
 CREATE INDEX IF NOT EXISTS idx_rep_conversions_territory ON rep_conversions(territory_id, captured_at);
