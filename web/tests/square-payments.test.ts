@@ -360,6 +360,15 @@ describe('Intake charges the saved card for the full taxed total (SEC-05, SEC-06
     expect(update).toMatchObject({ payment_status: 'charged', payment_id: 'PAY1', total: expected.finalTotal });
   });
 
+  it("keeps a rep code's $15 off the first order (client 2026-12-18)", async () => {
+    fixtures.orders = { ...baseOrder, promo_code: null, intro_discount: 15 };
+    stubSquare({ '/payments': { status: 200, body: { payment: { id: 'PAY1', status: 'COMPLETED' } } } });
+
+    const body = await (await intakePOST(intakeRequest())).json();
+    const expected = calculateOrderFinancials({ subtotal: 4 * DRY_CLEAN_PRICES.dress.price, isExpress: true, discountAmount: 15, frequency: 'weekly' });
+    expect(body.total).toBe(expected.finalTotal);
+  });
+
   it('captures the actual total from the card hold, lowering it first (client 2026-10-06, Part A)', async () => {
     fixtures.orders = { ...baseOrder, hold_payment_id: 'HOLD_1', hold_amount: 500, hold_status: 'held', hold_expires_at: '2999-01-01T00:00:00Z' };
     stubSquare({

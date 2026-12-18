@@ -29,6 +29,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAvailableSlots, useValidatePromoCode, useSubmitBooking } from '@/hooks/useBooking';
 import { earliestPickupDate, isExpressPickupDay, latestPickupDate, FOUNDER_HEAD_START_DAYS } from '@/lib/schedule';
 import { promoFinancialInputs, type AppliedPromo } from '@/lib/promo';
+import { normalizeRepCode, REP_CODE_PATTERN } from '@/lib/reps';
+import { INTRO_DISCOUNT, INTRO_RETURNING_LINE } from '@/lib/intro-offer';
 import { planFromQuery } from '@/lib/routine';
 import { bookingAddressFields, defaultAddress } from '@/lib/saved-addresses';
 import { useCustomerAddresses } from '@/hooks/useAddresses';
@@ -446,12 +448,35 @@ export function useBookingState() {
   const pricingBase = { subtotal, isExpress: isExpressActive, frequency: planFrequency, extendedReachFee, alterationSubtotal: calculatedAlterations };
   const promoInputs = promoFinancialInputs(promoForPlan);
   const promoFinancials = calculateOrderFinancials({ ...pricingBase, discountPercent: promoInputs.discountPercent, discountAmount: promoInputs.discountAmount });
-  const orderTwoAmount = planFrequency === 'one_time' && promoForPlan?.discount_type !== 'referral' ? orderTwo?.discount ?? 0 : 0;
+  // The $15 card (client 2026-12-18): a rep code (typed in either box, from the card's link,
+  // or stamped at signup) takes $15 off a new customer's first order, members too. The server
+  // checks this email and phone; a friend's code is the one $15; a bigger promo code wins.
+  const typedRepCode = normalizeRepCode(repCode);
+  const repCodeTyped = REP_CODE_PATTERN.test(typedRepCode);
+  const { data: introCheck } = useQuery({
+    queryKey: ['intro-offer', repCodeTyped ? typedRepCode : '', email.trim().toLowerCase(), phone.replace(/\D/g, '')],
+    queryFn: async (): Promise<{ valid: boolean; discount_type?: string }> => {
+      const res = await fetch('/api/promo/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(repCodeTyped ? { code: typedRepCode, email, phone } : { intro: true, email, phone }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return res.ok && data.discount_type === 'intro' ? data : { valid: false };
+    },
+    enabled: step >= 4 && Boolean(email) && (repCodeTyped || Boolean(user && (!user.role || user.role === 'customer'))),
+    staleTime: 60 * 1000,
+  });
+  const introAmount = introCheck?.valid && promoForPlan?.discount_type !== 'referral' ? INTRO_DISCOUNT : 0;
+  const introFinancials = introAmount > 0 ? calculateOrderFinancials({ ...pricingBase, discountPercent: 0, discountAmount: introAmount }) : null;
+  const introApplied = Boolean(introFinancials && introFinancials.finalTotal <= promoFinancials.finalTotal);
+  const orderTwoAmount = planFrequency === 'one_time' && promoForPlan?.discount_type !== 'referral' && !introApplied ? orderTwo?.discount ?? 0 : 0;
   const orderTwoFinancials = orderTwoAmount > 0 ? calculateOrderFinancials({ ...pricingBase, discountPercent: 0, discountAmount: orderTwoAmount }) : null;
   const orderTwoApplied = Boolean(orderTwoFinancials && orderTwoFinancials.finalTotal <= promoFinancials.finalTotal);
-  const effectivePromo = orderTwoApplied ? null : promoForPlan;
-  const discountPercent = orderTwoApplied ? 0 : promoInputs.discountPercent;
-  const financials = orderTwoApplied && orderTwoFinancials ? orderTwoFinancials : promoFinancials;
+  const effectivePromo = orderTwoApplied || introApplied ? null : promoForPlan;
+  const discountPercent = orderTwoApplied || introApplied ? 0 : promoInputs.discountPercent;
+  const financials =
+    orderTwoApplied && orderTwoFinancials ? orderTwoFinancials : introApplied && introFinancials ? introFinancials : promoFinancials;
 
   // Route-day zones pick from their dates; keep the pickup on one of them (adjusted during
   // render, like the sign-in prefill above)
@@ -521,6 +546,14 @@ export function useBookingState() {
   const handleApplyPromo = async () => {
     if (!promoCodeInput.trim()) return;
     setPromoNotice(null);
+    // A rep's code typed here is the rep code (client 2026-12-18): it moves to the rep code
+    // box, which says whether we know it, and its $15 shows in the total
+    const asRepCode = normalizeRepCode(promoCodeInput);
+    if (REP_CODE_PATTERN.test(asRepCode)) {
+      setRepCode(asRepCode);
+      setPromoCodeInput('');
+      return;
+    }
     // (A member's code is checked by the server: only a friend's referral code applies)
     try {
       const result = await validatePromoMutation.mutateAsync({ code: promoCodeInput.trim(), email });
@@ -702,8 +735,13 @@ export function useBookingState() {
         ? MEMBER_PROMO_NOT_COMBINED
         : orderTwoApplied && promoForPlan
           ? `Order two's $${orderTwoAmount} off is bigger than this code, so it applies instead.`
-          : promoNotice,
+          : introApplied && promoForPlan
+            ? `The $${INTRO_DISCOUNT} off your first order is bigger than this code, so it applies instead.`
+            : repCodeTyped && introCheck && !introCheck.valid && introCheck.discount_type === 'intro' && !appliedPromo
+              ? INTRO_RETURNING_LINE
+              : promoNotice,
     orderTwoDiscount: orderTwoApplied ? orderTwoAmount : 0,
+    introDiscount: introApplied ? introAmount : 0,
     cardNumber,
     setCardNumber,
     cardExpiry,

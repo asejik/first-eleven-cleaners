@@ -171,6 +171,7 @@ export async function POST(request: Request) {
         promo_code,
         referral_code,
         referral_discount,
+        intro_discount,
         order_two_discount,
         customer_id,
         frequency,
@@ -341,6 +342,11 @@ export async function POST(request: Request) {
     }
     // A friend's referral code: $15 off this first order, as booked (client 2026-10-10)
     if (Number(order.referral_discount) > 0) promoDiscountAmount = Number(order.referral_discount);
+    // A rep code's $15 off a first order, as booked (client 2026-12-18); it won over any promo
+    if (Number(order.intro_discount) > 0) {
+      promoDiscountPercent = 0;
+      promoDiscountAmount = Number(order.intro_discount);
+    }
     // Order two's automatic $10, as booked (client 2026-10-14)
     if (Number(order.order_two_discount) > 0) {
       promoDiscountPercent = 0;

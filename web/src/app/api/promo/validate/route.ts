@@ -8,6 +8,8 @@ import { createClient } from '@/lib/supabase/server';
 import { apiError } from '@/lib/api-errors';
 import { hasUsedPromo, promoUsedMessage } from '@/lib/promo';
 import { checkReferralForBooking, referrerForCode, REFERRAL_AMOUNT } from '@/lib/referrals';
+import { findActiveRep, normalizeRepCode, parseRepCode } from '@/lib/reps';
+import { INTRO_ACCEPTED_LINE, INTRO_DISCOUNT, INTRO_RETURNING_LINE, isFirstOrderCustomer } from '@/lib/intro-offer';
 
 export async function POST(request: Request) {
   try {
@@ -20,12 +22,45 @@ export async function POST(request: Request) {
       );
     }
 
-    const { code, email } = await request.json();
+    const { code, email, intro } = await request.json();
+    const isSupabaseConfigured =
+      Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
+      !process.env.NEXT_PUBLIC_SUPABASE_URL?.includes('your-project');
+
+    // The $15 card (client 2026-12-18): a rep code's $15 for a new customer. Booking asks with
+    // the code typed in either box (a switched-off one falls back to the code stamped at
+    // signup, as the booking does), or with intro: true and no code. Only "yes, $15" or "not
+    // this time": never whose code. Checked like a friend's code: the signed-in account, or a
+    // guest record on this email, never a search by email or phone, so it can't be used to
+    // look people up; the booking checks email and phone again before anything is charged.
+    const introFor = async (repCode: string | null) => {
+      if (!isSupabaseConfigured) return null;
+      const supabase = createAdminClient();
+      const rep = (repCode ? await findActiveRep(supabase, repCode) : null) ?? (await findActiveRep(supabase, await signedInRepCode(supabase)));
+      if (!rep) return null;
+      const customerId = await resolveCustomerId(supabase, typeof email === 'string' ? email : null);
+      const isNew = customerId ? await isFirstOrderCustomer(supabase, { customerId }) : true;
+      return NextResponse.json({
+        valid: isNew,
+        code: rep.code,
+        discount_type: 'intro',
+        discount_value: INTRO_DISCOUNT,
+        message: isNew ? INTRO_ACCEPTED_LINE : INTRO_RETURNING_LINE,
+      });
+    };
+    if (intro === true && (!code || typeof code !== 'string')) {
+      return (await introFor(null)) ?? NextResponse.json({ valid: false, message: '' });
+    }
+
     if (!code || typeof code !== 'string') {
       return NextResponse.json({ valid: false, message: 'Please provide a valid code.' }, { status: 400 });
     }
 
     const cleanCode = code.trim().toUpperCase();
+    if (parseRepCode(normalizeRepCode(cleanCode))) {
+      const answer = await introFor(cleanCode);
+      if (answer) return answer;
+    }
 
     // The launch code is retired: "First order: no promo" (client 2026-10-14)
     if (cleanCode === PROMO_CODE_LAUNCH) {
@@ -33,10 +68,6 @@ export async function POST(request: Request) {
     }
 
     // 1. Check live Supabase promo_codes table
-    const isSupabaseConfigured =
-      Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
-      !process.env.NEXT_PUBLIC_SUPABASE_URL?.includes('your-project');
-
     if (isSupabaseConfigured) {
       try {
         const supabase = createAdminClient();
@@ -132,4 +163,16 @@ async function resolveCustomerId(
   if (!cleanEmail) return null;
   const { data: guest } = await supabase.from('customers').select('id, auth_id').eq('email', cleanEmail).maybeSingle();
   return guest && !guest.auth_id ? guest.id : null;
+}
+
+/** The rep code stamped on the signed-in customer at signup, if any. */
+async function signedInRepCode(supabase: ReturnType<typeof createAdminClient>): Promise<string | null> {
+  try {
+    const { data: { user } } = await (await createClient()).auth.getUser();
+    if (!user) return null;
+    const { data } = await supabase.from('customers').select('rep_code').eq('auth_id', user.id).maybeSingle();
+    return data?.rep_code ?? null;
+  } catch {
+    return null;
+  }
 }

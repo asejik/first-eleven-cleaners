@@ -8,6 +8,7 @@ import { draftToLine, instructionText, type AlterationDraft } from '@/lib/altera
 import styles from '@/app/book/page.module.css';
 import type { AppliedPromo } from '@/lib/promo';
 import { RepCodeField } from './RepCodeField';
+import { INTRO_LABEL } from '@/lib/intro-offer';
 import { ENV_FEE_LABEL, ENV_FEE_NOTE, FAILED_PICKUP_POLICY, SALES_TAX_LABEL } from '@/lib/published-prices';
 
 /** "15%" for percentage codes, "$5.00" for fixed-dollar codes (P05 AR-02) */
@@ -42,6 +43,8 @@ interface StepReviewProps {
   promoNotice?: string | null;
   /** Order two's automatic $10 off, when it applies (client 2026-10-14) */
   orderTwoDiscount?: number;
+  /** A rep code's $15 off a first order (client 2026-12-18) */
+  introDiscount?: number;
   /** A field rep's code, optional (client 2026-10-14) */
   repCode?: string;
   setRepCode?: (val: string) => void;
@@ -90,6 +93,7 @@ export function StepReview({
   handleApplyPromo,
   promoNotice = null,
   orderTwoDiscount = 0,
+  introDiscount = 0,
   repCode = '',
   setRepCode,
   subtotal,
@@ -315,7 +319,9 @@ export function StepReview({
               <span>
                 {orderTwoDiscount > 0
                   ? `Order two ($${orderTwoDiscount} off, automatic)`
-                  : `Promo Code (${appliedPromo?.code || 'Code'} - ${appliedPromo ? promoLabel(appliedPromo) : `${discountPercent}%`})`}
+                  : introDiscount > 0
+                    ? INTRO_LABEL
+                    : `Promo Code (${appliedPromo?.code || 'Code'} - ${appliedPromo ? promoLabel(appliedPromo) : `${discountPercent}%`})`}
               </span>
               <span>-${promoDiscount.toFixed(2)}</span>
             </div>

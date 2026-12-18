@@ -53,7 +53,8 @@ import { createMembershipFromBooking, getOpenMembership } from '@/lib/routine-st
 import { ensureAuthUser } from '@/lib/passwordless';
 import { claimFounding, founderStatus, planDiscountFor, FOUNDER_HEAD_START_DAYS } from '@/lib/founding';
 import { checkReferralForBooking, recordReferral, referrerForCode, REFERRAL_AMOUNT } from '@/lib/referrals';
-import { findActiveRep, stampRepCode } from '@/lib/reps';
+import { findActiveRep, normalizeRepCode, parseRepCode, stampRepCode } from '@/lib/reps';
+import { INTRO_DISCOUNT, isFirstOrderCustomer } from '@/lib/intro-offer';
 import { bookingAttribution, stampMarketingSource } from '@/lib/marketing-source';
 import { orderTwoDiscountFor } from '@/lib/order-two';
 import { recordBookingForMessages } from '@/lib/message-tests-store';
@@ -259,7 +260,14 @@ export async function POST(request: Request) {
     // A friend's referral code (client 2026-10-10): $15 off a new customer's first order. It's
     // money, not a promo, so it also applies with member pricing.
     let referral: { referrerId: string; code: string } | null = null;
-    const enteredCode = validated.pricing.promo_code?.trim() || '';
+    let enteredCode = validated.pricing.promo_code?.trim() || '';
+    // The $15 card (client 2026-12-18): a rep code typed in the promo box is the rep code
+    let repCodeInput = validated.rep_code?.trim() || '';
+    // (a switched-off one too, so it never blocks the booking as an unknown promo code)
+    if (enteredCode && parseRepCode(normalizeRepCode(enteredCode))) {
+      if (!repCodeInput) repCodeInput = enteredCode;
+      enteredCode = '';
+    }
     // Who this booking is for, for the order-two discount: the signed-in customer, or a guest
     // already on file with this email (a registered account must sign in) (client 2026-10-14)
     let pricingCustomerId: string | null = signedInCustomerId;
@@ -284,6 +292,26 @@ export async function POST(request: Request) {
     }
     if (planFrequency !== 'one_time' && enteredCode && !referral) {
       return NextResponse.json({ error: MEMBER_PROMO_NOT_COMBINED, code: 'PROMO_NOT_COMBINED' }, { status: 400 });
+    }
+    // The $15 card (client 2026-12-18): any active rep code (this booking's, or the one stamped
+    // on a signed-in customer at signup) gives a new customer $15 off the first order. Never
+    // with a friend's code: that's the one $15. Checked by account, email and phone.
+    let introRepCode: string | null = null;
+    if (!referral && isSupabaseConfigured) {
+      try {
+        const admin = createAdminClient();
+        let rep = repCodeInput ? await findActiveRep(admin, repCodeInput) : null;
+        if (!rep && signedInCustomerId) {
+          const { data: me } = await admin.from('customers').select('rep_code').eq('id', signedInCustomerId).maybeSingle();
+          rep = me?.rep_code ? await findActiveRep(admin, me.rep_code) : null;
+        }
+        if (rep && (await isFirstOrderCustomer(admin, { customerId: pricingCustomerId, email: validated.customer.email, phone: validated.customer.phone }))) {
+          introRepCode = rep.code;
+        }
+      } catch (introErr) {
+        // A lookup that fails never blocks the booking; it's just booked without the $15
+        reportError('api/bookings', introErr, { details: 'Rep code $15 check failed; booked without it' });
+      }
     }
     // Zone 5: the Extended Reach fee, half off for Routine members
     const isRoutine = isRoutineFrequency(planFrequency);
@@ -346,8 +374,8 @@ export async function POST(request: Request) {
     let promoNeedsReservation = false;
     if (referral) {
       promoDiscountAmount = REFERRAL_AMOUNT;
-    } else if (validated.pricing.promo_code) {
-      const cleanPromo = validated.pricing.promo_code.toUpperCase().trim();
+    } else if (enteredCode) {
+      const cleanPromo = enteredCode.toUpperCase().trim();
       let promoRow: {
         discount_type: string;
         discount_value: number;
@@ -410,10 +438,22 @@ export async function POST(request: Request) {
     };
     let computed = computeBookingFinancials(financialsInput);
 
+    // The rep code's $15, or the promo code: whichever is bigger (client 2026-12-18)
+    let introDiscount = 0;
+    if (introRepCode) {
+      const withIntro = computeBookingFinancials({ ...financialsInput, promoDiscountPercent: 0, promoDiscountAmount: INTRO_DISCOUNT });
+      if (withIntro.financials.finalTotal <= computed.financials.finalTotal) {
+        computed = withIntro;
+        introDiscount = INTRO_DISCOUNT;
+        verifiedPromoCode = null;
+        promoNeedsReservation = false;
+      }
+    }
+
     // Order two (client 2026-10-14): $10 off a one-time second order picked up within 21 days
     // of the first, automatic. Never with a promo code: whichever is bigger.
     let orderTwoDiscount = 0;
-    if (!referral && isSupabaseConfigured && pricingCustomerId) {
+    if (!referral && !introDiscount && isSupabaseConfigured && pricingCustomerId) {
       // A lookup that fails never blocks the booking; it's just booked without the $10
       const amount = await orderTwoDiscountFor(createAdminClient(), pricingCustomerId, { pickupDate: validated.schedule.pickup_date, frequency: planFrequency }).catch((err) => {
         reportError('api/bookings', err, { details: 'Order-two check failed; booked without it' });
@@ -862,6 +902,12 @@ export async function POST(request: Request) {
               await recordReferral(supabase, { referrerId: referral.referrerId, referredId: customerId, orderId: insertedOrder.id, code: referral.code });
             }
 
+            // The rep code's $15 off this first order, kept by intake (client 2026-12-18)
+            if (introDiscount > 0) {
+              const { error: introErr } = await supabase.from('orders').update({ intro_discount: introDiscount }).eq('id', insertedOrder.id);
+              if (introErr) reportError('api/bookings', introErr, { alert: true, details: `Order ${insertedOrder.id}: the $${introDiscount} rep code discount was not saved; intake would charge it` });
+            }
+
             // A booking within 7 days of a tested message counts for its version (client 2026-10-14)
             await recordBookingForMessages(supabase, customerId, insertedOrder.id);
 
@@ -872,9 +918,9 @@ export async function POST(request: Request) {
 
             // A field rep's code (client 2026-10-14): on the order, and on the customer if they
             // have none yet (the first one stays). Never blocks the booking.
-            if (validated.rep_code) {
+            if (repCodeInput || introRepCode) {
               try {
-                const rep = await findActiveRep(supabase, validated.rep_code);
+                const rep = await findActiveRep(supabase, introRepCode || repCodeInput);
                 if (rep) await stampRepCode(supabase, { code: rep.code, customerId, orderId: insertedOrder.id });
               } catch (repErr) {
                 reportError('api/bookings', repErr, { details: `Order ${insertedOrder.id}: rep code not stamped` });

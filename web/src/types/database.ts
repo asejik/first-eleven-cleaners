@@ -800,6 +800,7 @@ export type Database = {
           referred_order_id: string | null;
           code: string;
           status: string;
+          source: string;
           created_at: string;
           rewarded_at: string | null;
         };
@@ -810,6 +811,7 @@ export type Database = {
           referred_order_id?: string | null;
           code: string;
           status?: string;
+          source?: string;
           created_at?: string;
           rewarded_at?: string | null;
         };
@@ -820,6 +822,7 @@ export type Database = {
           referred_order_id?: string | null;
           code?: string;
           status?: string;
+          source?: string;
           created_at?: string;
           rewarded_at?: string | null;
         };
@@ -1143,6 +1146,7 @@ export type Database = {
           territory_id: string | null;
           captured_at: string;
           refunded_at: string | null;
+          charged_back_at: string | null;
         };
         Insert: {
           id?: string;
@@ -1153,6 +1157,7 @@ export type Database = {
           territory_id?: string | null;
           captured_at?: string;
           refunded_at?: string | null;
+          charged_back_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1163,6 +1168,7 @@ export type Database = {
           territory_id?: string | null;
           captured_at?: string;
           refunded_at?: string | null;
+          charged_back_at?: string | null;
         };
         Relationships: [];
       };
@@ -1340,6 +1346,7 @@ export type Database = {
           late_cancel_reason: string | null;
           referral_code: string | null;
           referral_discount: number;
+          intro_discount: number;
           credit_applied: number;
           match_ready_intake_exempt: boolean;
           match_ready_override_reason: string | null;
@@ -1409,6 +1416,7 @@ export type Database = {
           late_cancel_reason?: string | null;
           referral_code?: string | null;
           referral_discount?: number;
+          intro_discount?: number;
           credit_applied?: number;
           match_ready_intake_exempt?: boolean;
           match_ready_override_reason?: string | null;
@@ -1478,6 +1486,7 @@ export type Database = {
           late_cancel_reason?: string | null;
           referral_code?: string | null;
           referral_discount?: number;
+          intro_discount?: number;
           credit_applied?: number;
           match_ready_intake_exempt?: boolean;
           match_ready_override_reason?: string | null;

@@ -248,3 +248,150 @@ describe('Rep codes at booking', () => {
     expect(db.orders.map((o) => o.rep_code)).toEqual(['1D-W1-JM', '1D-W2-AB']);
   });
 });
+
+// Client 2026-12-18, the $15 card: "$15 off the first order. Yes." and "If a rep's code is
+// written on the card instead of a driver's, the neighbour should get the same $15." Any
+// active rep code (field or driver, typed in either box, or stamped at signup) gives a new
+// customer $15 off the first order. New means no order on this email or this phone. A
+// friend's code is the one $15; with a promo code, the bigger discount wins.
+describe('The $15 card: any rep code gives a new customer $15 off', () => {
+  beforeEach(() => {
+    db.territories = [{ id: '1D', name: 'Plano', zone_id: 'zone_1' }];
+    db.reps = [
+      { code: '1D-W1-JM', territory_id: '1D', rep_name: 'Jamie M', kind: 'field', active: true },
+      { code: '1D-W1-DR', territory_id: '1D', rep_name: 'Dee R', kind: 'driver', active: true },
+      { code: '1D-W1-KO', territory_id: '1D', rep_name: 'Kim O', kind: 'field', active: false },
+    ];
+  });
+  const validate = (body: Row) =>
+    validatePOST(new Request('http://localhost/api/promo/validate', { method: 'POST', body: JSON.stringify(body) }));
+
+  it('$15 off from the rep code box, field or driver code', async () => {
+    expect((await book('', { rep_code: '1d-w1-dr' })).status).toBe(200);
+    // 20 lb wash & fold = $60, $15 off
+    expect(db.orders[0]).toMatchObject({ rep_code: '1D-W1-DR', intro_discount: 15, discount_amount: 15, promo_code: null });
+  });
+
+  it('a rep code typed in the promo box counts as the rep code', async () => {
+    expect((await book('1d-w1-jm')).status).toBe(200);
+    expect(db.orders[0]).toMatchObject({ rep_code: '1D-W1-JM', intro_discount: 15, discount_amount: 15, promo_code: null });
+  });
+
+  it('a switched-off code gives nothing and never blocks', async () => {
+    expect((await book('', { rep_code: '1D-W1-KO' })).status).toBe(200);
+    expect(db.orders[0].intro_discount ?? 0).toBe(0);
+    expect(db.orders[0].discount_amount).toBe(0);
+  });
+
+  it('not for a returning customer, by email or by phone; the booking still goes ahead', async () => {
+    db.customers.push({ id: 'c-old', email: 'nina@example.com', phone: '+12145550199', auth_id: null });
+    db.orders = [{ id: 'o-old', customer_id: 'c-old', status: 'delivered' }];
+    expect((await book('', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[1]).toMatchObject({ rep_code: '1D-W1-JM', discount_amount: 0 });
+
+    db.customers = db.customers.filter((c) => c.id !== 'c-old');
+    db.customers.push({ id: 'c-phone', email: 'other@example.com', phone: '+12145550101', auth_id: null });
+    db.orders = [{ id: 'o-old2', customer_id: 'c-phone', status: 'delivered' }];
+    expect((await book('', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[1]).toMatchObject({ discount_amount: 0 });
+  });
+
+  it('a cancelled order does not make a customer returning', async () => {
+    db.customers.push({ id: 'c-cx', email: 'nina@example.com', phone: '+12145550101', auth_id: null });
+    db.orders = [{ id: 'o-cx', customer_id: 'c-cx', status: 'cancelled' }];
+    expect((await book('', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[1]).toMatchObject({ intro_discount: 15, discount_amount: 15 });
+  });
+
+  it("a friend's code is the one $15; the rep keeps the sign-up", async () => {
+    expect((await book('RILEY7K3Q', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[0]).toMatchObject({ referral_discount: 15, discount_amount: 15, rep_code: '1D-W1-JM' });
+    expect(db.orders[0].intro_discount ?? 0).toBe(0);
+  });
+
+  it('with a promo code, the bigger discount wins', async () => {
+    db.promo_codes = [
+      { code: 'BIG20', discount_type: 'fixed', discount_value: 20, is_active: true, max_uses: null, current_uses: 0, valid_from: null, valid_until: null },
+      { code: 'SMALL5', discount_type: 'fixed', discount_value: 5, is_active: true, max_uses: null, current_uses: 0, valid_from: null, valid_until: null },
+    ];
+    expect((await book('BIG20', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[0]).toMatchObject({ promo_code: 'BIG20', discount_amount: 20 });
+    expect(db.orders[0].intro_discount ?? 0).toBe(0);
+    db.orders = [];
+    expect((await book('SMALL5', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[0]).toMatchObject({ promo_code: null, intro_discount: 15, discount_amount: 15 });
+  });
+
+  it('applies when the new customer joins the Routine', async () => {
+    const res = await book('', {
+      rep_code: '1D-W1-JM',
+      schedule: { pickup_date: nextMonday(), pickup_window: 'morning', express_tier: 'standard', frequency: 'weekly' },
+      consents: { payment_terms: true, routine_terms: true },
+    });
+    expect(res.status).toBe(200);
+    // $60 less 10% ($6) and $15
+    expect(db.orders[0]).toMatchObject({ intro_discount: 15, discount_amount: 21 });
+  });
+
+  it('the code stamped at signup counts on the first booking', async () => {
+    db.customers.push({ id: 'c-signed', email: 'nina@example.com', phone: '+12145550101', auth_id: 'auth-nina', rep_code: '1D-W1-JM' });
+    signedInAuthId = 'auth-nina';
+    expect((await book('')).status).toBe(200);
+    expect(db.orders[0]).toMatchObject({ customer_id: 'c-signed', rep_code: '1D-W1-JM', intro_discount: 15, discount_amount: 15 });
+  });
+
+  it('the promo box says what the code does, checked against email and phone', async () => {
+    expect(await (await validate({ code: '1d-w1-jm', email: 'nina@example.com', phone: '(214) 555-0101' })).json()).toMatchObject({
+      valid: true,
+      code: '1D-W1-JM',
+      discount_type: 'intro',
+      discount_value: 15,
+      message: 'Code accepted: $15 off your first order for new customers',
+    });
+    // A returning guest on this email hears it's for a first order
+    db.customers.push({ id: 'c-back', email: 'nina@example.com', phone: '+12145550199', auth_id: null });
+    db.orders = [{ id: 'o-old', customer_id: 'c-back', status: 'delivered' }];
+    const back = await (await validate({ code: '1D-W1-JM', email: 'nina@example.com' })).json();
+    expect(back).toMatchObject({ valid: false, discount_type: 'intro', message: expect.stringContaining('first order') });
+    expect(await (await validate({ code: '1D-W1-KO', email: 'nina@example.com' })).json()).toMatchObject({ valid: false });
+  });
+
+  it("the promo box can't be used to look up a phone number or a registered account", async () => {
+    db.customers.push({ id: 'c-phone', email: 'other@example.com', phone: '+12145550101', auth_id: null });
+    db.customers.push({ id: 'c-acct', email: 'acct@example.com', phone: '+12145550188', auth_id: 'auth-acct' });
+    db.orders = [
+      { id: 'o-1', customer_id: 'c-phone', status: 'delivered' },
+      { id: 'o-2', customer_id: 'c-acct', status: 'delivered' },
+    ];
+    expect(await (await validate({ code: '1D-W1-JM', email: 'nina@example.com', phone: '2145550101' })).json()).toMatchObject({ valid: true });
+    expect(await (await validate({ code: '1D-W1-JM', email: 'acct@example.com' })).json()).toMatchObject({ valid: true });
+    // The booking itself checks the phone before anything is charged
+    expect((await book('', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[2]).toMatchObject({ discount_amount: 0 });
+  });
+
+  it('an email in other capitals is the same customer', async () => {
+    db.customers.push({ id: 'c-caps', email: 'Nina@Example.com', phone: '+12145550199', auth_id: null });
+    db.orders = [{ id: 'o-caps', customer_id: 'c-caps', status: 'delivered' }];
+    expect((await book('', { rep_code: '1D-W1-JM' })).status).toBe(200);
+    expect(db.orders[1]).toMatchObject({ rep_code: '1D-W1-JM', discount_amount: 0 });
+  });
+
+  it("a switched-off code in the promo box never blocks a member's booking", async () => {
+    const res = await book('1D-W1-KO', {
+      schedule: { pickup_date: nextMonday(), pickup_window: 'morning', express_tier: 'standard', frequency: 'weekly' },
+      consents: { payment_terms: true, routine_terms: true },
+    });
+    expect(res.status).toBe(200);
+    expect(db.orders[0].intro_discount ?? 0).toBe(0);
+  });
+
+  it('a switched-off typed code falls back to the one stamped at signup, on screen as at booking', async () => {
+    db.customers.push({ id: 'c-signed', email: 'nina@example.com', phone: '+12145550101', auth_id: 'auth-nina', rep_code: '1D-W1-JM' });
+    signedInAuthId = 'auth-nina';
+    expect(await (await validate({ code: '1D-W1-KO', email: 'nina@example.com' })).json()).toMatchObject({ valid: true, code: '1D-W1-JM' });
+    expect(await (await validate({ intro: true, email: 'nina@example.com' })).json()).toMatchObject({ valid: true, discount_value: 15 });
+    expect((await book('', { rep_code: '1D-W1-KO' })).status).toBe(200);
+    expect(db.orders[0]).toMatchObject({ rep_code: '1D-W1-JM', intro_discount: 15 });
+  });
+});
