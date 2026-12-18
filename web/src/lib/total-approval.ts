@@ -1,6 +1,6 @@
 import type { createAdminClient } from '@/lib/supabase/admin';
 import { captureOrderPayment } from '@/lib/payment-capture';
-import { applyCreditToOrder } from '@/lib/referrals';
+import { applyCreditToOrder, rewardReferralIfDue } from '@/lib/referrals';
 import { recordRepConversion } from '@/lib/rep-payouts';
 import { holdAmountFor } from '@/lib/payment-hold';
 import { reportError } from '@/lib/error-reporting';
@@ -93,6 +93,8 @@ export async function decideTotal(
     return { ok: true, message: `Approved. Your card was declined for $${capture.amountDue.toFixed(2)}; add a new card on this page so we can deliver your order.` };
   }
   await recordRepConversion(supabase, order.id);
+  // Delivered on an override before the total was approved: the referrer's $15 lands now (2026-12-18)
+  await rewardReferralIfDue(supabase, order.id, 'total-approval');
   runAfterResponse(
     () =>
       messagingService.dispatchStageNotification({

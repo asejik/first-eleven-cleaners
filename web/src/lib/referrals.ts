@@ -4,6 +4,7 @@ import { getAppBaseUrl } from '@/lib/constants';
 import { greetingFirstName } from '@/lib/sanitize';
 import { sendContactMessage } from '@/lib/messaging/contact';
 import { reportError } from '@/lib/error-reporting';
+import { toE164 } from '@/lib/phone';
 
 /**
  * Referrals and account credit (client 2026-10-10): Give $15 / Get $15. Everyone has a personal
@@ -86,15 +87,71 @@ export async function checkReferralForBooking(
   return { ok: true, referrerId: referrer.customerId, code: referrer.code };
 }
 
-/** Records the referral on the new customer's first order (once per new customer). */
-export async function recordReferral(supabase: AdminClient, r: { referrerId: string; referredId: string; orderId: string; code: string }): Promise<void> {
+/**
+ * Records the referral on the new customer's first order (once per new customer). Source
+ * 'card': the customer who shared a rep's card, named by "Who gave you this card?" (2026-12-18).
+ */
+export async function recordReferral(
+  supabase: AdminClient,
+  r: { referrerId: string; referredId: string; orderId: string; code: string; source?: 'code' | 'card' }
+): Promise<void> {
   const { error } = await supabase
     .from('referrals')
     .upsert(
-      { referrer_customer_id: r.referrerId, referred_customer_id: r.referredId, referred_order_id: r.orderId, code: r.code, status: 'pending' },
+      { referrer_customer_id: r.referrerId, referred_customer_id: r.referredId, referred_order_id: r.orderId, code: r.code, status: 'pending', source: r.source ?? 'code' },
       { onConflict: 'referred_customer_id' }
     );
   if (error) reportError('referrals/record', error, { details: `Order ${r.orderId}: referral not recorded` });
+}
+
+const DIRECTIONS = new Set(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw', 'north', 'south', 'east', 'west']);
+const UNIT_WORDS = /\b(apt|apartment|unit|suite|ste|no|number)\b/g;
+
+/**
+ * One home, however it's typed: house number, the street's name (so "Main St" and "Main
+ * Street" match), the unit (a neighbour in another apartment is someone else) and the ZIP.
+ */
+export function homeKey(a: { street?: string | null; unit?: string | null; zip?: string | null }): string {
+  const words = String(a.street ?? '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  const number = /^\d/.test(words[0] ?? '') ? words.shift() : '';
+  const name = words.find((w) => !DIRECTIONS.has(w)) ?? '';
+  const unit = String(a.unit ?? '').toLowerCase().replace(UNIT_WORDS, '').replace(/[^a-z0-9]/g, '');
+  const zip = String(a.zip ?? '').replace(/\D/g, '').slice(0, 5);
+  return [number, name, unit, zip].join('|');
+}
+
+/**
+ * "Who gave you this card?" (client 2026-12-18): the customer behind the number typed, if they
+ * can earn the $15. A customer (not staff) with a paid, delivered order, who isn't the booker: not
+ * the same account, email, phone or address. The number is only looked up, never stored, and
+ * the booking never says whether it matched.
+ */
+export async function findCardSharer(
+  supabase: AdminClient,
+  rawPhone: string | null | undefined,
+  booker: { customerId: string; email: string; phone: string; street: string; unit?: string | null; zip: string }
+): Promise<string | null> {
+  const phone = toE164(rawPhone);
+  if (!phone || phone === toE164(booker.phone)) return null;
+  const { data: candidates } = await supabase.from('customers').select('id, email, role').eq('phone', phone).limit(5);
+  for (const c of candidates || []) {
+    if (c.id === booker.customerId || (c.role && c.role !== 'customer')) continue;
+    if (c.email && c.email.trim().toLowerCase() === booker.email.trim().toLowerCase()) continue;
+    // A delivered order they paid for (not one delivered on an override and never paid)
+    const { count } = await supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_id', c.id)
+      .eq('status', 'delivered')
+      .eq('payment_status', 'charged');
+    if (!count) continue;
+    const { data: addresses } = await supabase.from('addresses').select('street, unit, zip').eq('customer_id', c.id).limit(50);
+    const bookerHome = homeKey(booker);
+    const sameAddress = (addresses || []).some((a) => homeKey(a) === bookerHome);
+    if (sameAddress) continue;
+    return c.id;
+  }
+  return null;
 }
 
 /** Account credit available: grants minus what has been used. */
@@ -105,23 +162,28 @@ export async function creditBalance(supabase: AdminClient, customerId: string): 
 }
 
 /**
- * The referrer's $15 when the referred first order is delivered. Once per referral (a unique
- * index guards a second grant). Tells the referrer.
+ * The referrer's $15 once the referred first order is delivered and paid in full (client
+ * 2026-12-18: "once the first order is delivered and paid"). Called on delivery and again when
+ * a Payment Needed order is paid. Once per referral (a unique index guards a second grant).
+ * Tells the referrer, never naming who was referred.
  */
 export async function rewardReferralForDeliveredOrder(supabase: AdminClient, orderId: string): Promise<boolean> {
   const { data: referral } = await supabase
     .from('referrals')
-    .select('id, referrer_customer_id, referred_customer_id, status')
+    .select('id, referrer_customer_id, referred_customer_id, status, source')
     .eq('referred_order_id', orderId)
     .maybeSingle();
   if (!referral || referral.status !== 'pending') return false;
+  const { data: order } = await supabase.from('orders').select('status, payment_status').eq('id', orderId).maybeSingle();
+  if (order?.status !== 'delivered' || order.payment_status !== 'charged') return false;
+  const fromCard = referral.source === 'card';
   const { error } = await supabase.from('customer_credits').insert({
     customer_id: referral.referrer_customer_id,
     amount: REFERRAL_AMOUNT,
     reason: 'referral_reward',
     referral_id: referral.id,
     order_id: orderId,
-    note: 'A friend you referred had their first order delivered',
+    note: fromCard ? 'Someone you shared your card with had their first order delivered' : 'A friend you referred had their first order delivered',
     created_by: 'Referral',
   });
   if (error) return false; // already granted
@@ -134,11 +196,23 @@ export async function rewardReferralForDeliveredOrder(supabase: AdminClient, ord
       email: referrer.email,
       smsConsent: Boolean(referrer.sms_consent),
       title: `You've earned $${REFERRAL_AMOUNT} credit`,
-      body: `First Eleven Cleaners: Thanks, ${greetingFirstName(referrer.full_name, 'there')}! A friend you referred just had their first order delivered, so $${REFERRAL_AMOUNT} of credit is on your account. It comes off your next order automatically.`,
+      body: `First Eleven Cleaners: Thanks, ${greetingFirstName(referrer.full_name, 'there')}! ${fromCard ? 'Someone you shared your card with' : 'A friend you referred'} just had their first order delivered, so $${REFERRAL_AMOUNT} of credit is on your account. It comes off your next order automatically.`,
     });
     if (!sent.ok) reportError('referrals/notify', sent.error, { details: `Referral ${referral.id}: reward message not sent` });
   }
   return true;
+}
+
+/**
+ * Wherever an order becomes paid after it was delivered (Payment Needed recovery, a total
+ * approved late, Square's webhook): the referrer's $15 lands now. Never fails the payment.
+ */
+export async function rewardReferralIfDue(supabase: AdminClient, orderId: string, source: string): Promise<void> {
+  try {
+    await rewardReferralForDeliveredOrder(supabase, orderId);
+  } catch (err) {
+    reportError(source, err, { details: `Order ${orderId}: referral reward not checked after payment` });
+  }
 }
 
 async function creditUsedOnOrder(supabase: AdminClient, orderId: string): Promise<number | null> {

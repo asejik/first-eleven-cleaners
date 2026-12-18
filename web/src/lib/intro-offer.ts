@@ -15,6 +15,9 @@ type AdminClient = ReturnType<typeof createAdminClient>;
 export const INTRO_DISCOUNT = 15;
 export const INTRO_LABEL = 'Introductory discount';
 export const INTRO_ACCEPTED_LINE = `Code accepted: $${INTRO_DISCOUNT} off your first order for new customers`;
+// "Who gave you this card?" (client 2026-12-18): nothing on screen ever says whether it matched
+export const CARD_SHARER_LABEL = 'Who gave you this card? (optional)';
+export const CARD_SHARER_HELP = `Their mobile number. If they're a First Eleven customer, they get $${INTRO_DISCOUNT} of credit once your first order is delivered and paid.`;
 export const INTRO_RETURNING_LINE = `Thanks for coming back! The $${INTRO_DISCOUNT} off is for a first order, so this booking is at the usual price.`;
 
 /**

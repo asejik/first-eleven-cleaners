@@ -52,7 +52,7 @@ import { CADENCE_LABEL, ROUTINE_PATH, type RoutineCadence } from '@/lib/routine'
 import { createMembershipFromBooking, getOpenMembership } from '@/lib/routine-store';
 import { ensureAuthUser } from '@/lib/passwordless';
 import { claimFounding, founderStatus, planDiscountFor, FOUNDER_HEAD_START_DAYS } from '@/lib/founding';
-import { checkReferralForBooking, recordReferral, referrerForCode, REFERRAL_AMOUNT } from '@/lib/referrals';
+import { checkReferralForBooking, findCardSharer, recordReferral, referrerForCode, REFERRAL_AMOUNT } from '@/lib/referrals';
 import { findActiveRep, normalizeRepCode, parseRepCode, stampRepCode } from '@/lib/reps';
 import { INTRO_DISCOUNT, isFirstOrderCustomer } from '@/lib/intro-offer';
 import { bookingAttribution, stampMarketingSource } from '@/lib/marketing-source';
@@ -129,6 +129,9 @@ const BookingSchema = z.object({
   idempotency_key: z.guid().optional(),
   // A field rep's code, optional (client 2026-10-14); a wrong one is ignored, never blocks
   rep_code: z.string().max(40).optional().nullable(),
+  // "Who gave you this card?" (client 2026-12-18): the sharer's mobile number, optional. Only
+  // looked up, never stored; the booking never says whether it matched.
+  card_sharer_phone: z.string().max(30).optional().nullable(),
 });
 
 /** Bookings per pickup window per day. */
@@ -900,6 +903,25 @@ export async function POST(request: Request) {
             if (referral) {
               await supabase.from('orders').update({ referral_code: referral.code, referral_discount: REFERRAL_AMOUNT }).eq('id', insertedOrder.id);
               await recordReferral(supabase, { referrerId: referral.referrerId, referredId: customerId, orderId: insertedOrder.id, code: referral.code });
+            }
+
+            // "Who gave you this card?" (client 2026-12-18): a new customer booking with a rep
+            // code names the customer who shared it, who earns $15 once this order is delivered
+            // and paid. A friend's code is the referral instead. Never blocks the booking.
+            if (introRepCode && !referral && validated.card_sharer_phone?.trim()) {
+              try {
+                const sharerId = await findCardSharer(supabase, validated.card_sharer_phone, {
+                  customerId,
+                  email: validated.customer.email,
+                  phone: validated.customer.phone,
+                  street: validated.address.street,
+                  unit: validated.address.unit,
+                  zip: validated.address.zip,
+                });
+                if (sharerId) await recordReferral(supabase, { referrerId: sharerId, referredId: customerId, orderId: insertedOrder.id, code: introRepCode, source: 'card' });
+              } catch (sharerErr) {
+                reportError('api/bookings', sharerErr, { details: `Order ${insertedOrder.id}: card sharer not checked` });
+              }
             }
 
             // The rep code's $15 off this first order, kept by intake (client 2026-12-18)
