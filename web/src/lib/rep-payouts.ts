@@ -12,7 +12,9 @@ import { territoryForZip } from '@/lib/founding';
  * referral cards they leave in bags and lobbies, get $5 per conversion and no Starting XI. "If
  * the order is fully refunded in the same payout week, it drops off." The week is Monday to
  * Sunday (Dallas); the report is ready Monday morning. Once a week has closed nothing can drop
- * off it, so a paid week never changes. Server only.
+ * off it, so a paid week never changes. A lost chargeback (client 2026-12-18) drops off in its
+ * own week the same way; lost in a later week, the commission is taken off that week's payout.
+ * Server only.
  */
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -109,6 +111,15 @@ export async function markRepConversionRefunded(supabase: AdminClient, orderId: 
   }
 }
 
+/** The chargeback on the order was lost: note when, so the report can take the commission back. */
+export async function markRepConversionChargedBack(supabase: AdminClient, orderId: string, now: Date = new Date()): Promise<void> {
+  try {
+    await supabase.from('rep_conversions').update({ charged_back_at: now.toISOString() }).eq('order_id', orderId).is('charged_back_at', null);
+  } catch (err) {
+    reportError('rep-payouts', err, { alert: true, details: `Order ${orderId}: lost chargeback not noted for the payout report` });
+  }
+}
+
 export interface Conversion {
   id: string;
   customer_id: string;
@@ -118,11 +129,18 @@ export interface Conversion {
   territory_id: string | null;
   captured_at: string;
   refunded_at: string | null;
+  charged_back_at?: string | null;
 }
 
-/** Fully refunded in the same payout week it was verified: it drops off. */
-export function droppedOff(c: Pick<Conversion, 'captured_at' | 'refunded_at'>): boolean {
-  return Boolean(c.refunded_at) && payoutWeekOf(c.refunded_at!) === payoutWeekOf(c.captured_at);
+/** Fully refunded, or its chargeback lost, in the same payout week it was verified: it drops off. */
+export function droppedOff(c: Pick<Conversion, 'captured_at' | 'refunded_at' | 'charged_back_at'>): boolean {
+  const week = payoutWeekOf(c.captured_at);
+  return (Boolean(c.refunded_at) && payoutWeekOf(c.refunded_at!) === week) || (Boolean(c.charged_back_at) && payoutWeekOf(c.charged_back_at!) === week);
+}
+
+/** Its chargeback was lost in a later week than it was paid: the commission comes off then. */
+export function chargedBackLater(c: Pick<Conversion, 'captured_at' | 'refunded_at' | 'charged_back_at'>): boolean {
+  return Boolean(c.charged_back_at) && !droppedOff(c);
 }
 
 /** Starting XI: the first 11 field-rep conversions per territory that didn't drop off, numbered 1-11. */
@@ -150,6 +168,9 @@ export interface PayoutRow {
   verified: number;
   startingXi: number[];
   cardConversions: number;
+  /** Paid in an earlier week, chargeback lost this week: how many, and the commission taken back. */
+  chargebacks: number;
+  deduction: number;
   amount: number;
 }
 
@@ -172,13 +193,15 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
     getRepRates(supabase),
     supabase.from('reps').select('code, rep_name, kind, territory_id').order('code'),
     // Every conversion up to the end of the week: Starting XI counts from the very first
-    supabase.from('rep_conversions').select('id, customer_id, order_id, rep_code, rep_kind, territory_id, captured_at, refunded_at').lt('captured_at', to).limit(50000),
+    supabase.from('rep_conversions').select('id, customer_id, order_id, rep_code, rep_kind, territory_id, captured_at, refunded_at, charged_back_at').lt('captured_at', to).limit(50000),
     supabase.from('customers').select('rep_code, rep_code_at').gte('rep_code_at', from).lt('rep_code_at', to).limit(20000),
   ]);
   const all = (conversions || []) as Conversion[];
   const xi = startingXi(all);
   const [fromMs, toMs] = [Date.parse(from), Date.parse(to)];
-  const inWeek = all.filter((c) => Date.parse(c.captured_at) >= fromMs && Date.parse(c.captured_at) < toMs && !droppedOff(c));
+  const within = (when: string) => Date.parse(when) >= fromMs && Date.parse(when) < toMs;
+  const inWeek = all.filter((c) => within(c.captured_at) && !droppedOff(c));
+  const lostInWeek = all.filter((c) => chargedBackLater(c) && within(c.charged_back_at!));
 
   const rows: PayoutRow[] = (reps || []).map((r) => {
     const kind: RepKind = r.kind === 'driver' ? 'driver' : 'field';
@@ -186,7 +209,13 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
     const numbers = mine.map((c) => xi.get(c.id)).filter((n): n is number => n !== undefined).sort((a, b) => a - b);
     const verified = kind === 'field' ? mine.length : 0;
     const cardConversions = kind === 'driver' ? mine.length : 0;
-    const amount = kind === 'field' ? verified * rates.fieldPerOrder + numbers.length * rates.startingXiBonus : cardConversions * rates.driverPerOrder;
+    const earned = kind === 'field' ? verified * rates.fieldPerOrder + numbers.length * rates.startingXiBonus : cardConversions * rates.driverPerOrder;
+    // What each one lost was paid: per order (or per conversion), plus its Starting XI bonus
+    const lost = lostInWeek.filter((c) => c.rep_code === r.code);
+    const deduction = lost.reduce(
+      (sum, c) => sum + (c.rep_kind === 'driver' ? rates.driverPerOrder : rates.fieldPerOrder + (xi.has(c.id) ? rates.startingXiBonus : 0)),
+      0
+    );
     return {
       code: r.code,
       repName: r.rep_name,
@@ -196,10 +225,12 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
       verified,
       startingXi: numbers,
       cardConversions,
-      amount: round2(amount),
+      chargebacks: lost.length,
+      deduction: round2(deduction),
+      amount: round2(earned - deduction),
     };
   });
-  const active = rows.filter((r) => r.signups || r.verified || r.cardConversions);
+  const active = rows.filter((r) => r.signups || r.verified || r.cardConversions || r.chargebacks);
   return { week, weekEnd, rates, rows: active, total: round2(active.reduce((sum, r) => sum + r.amount, 0)) };
 }
 
@@ -210,7 +241,7 @@ const csvCell = (v: string | number) => {
 
 /** The report as a spreadsheet (CSV). */
 export function payoutReportCsv(report: PayoutReport): string {
-  const head = ['Week', 'Rep code', 'Rep', 'Type', 'Signups', 'Verified first orders', 'Starting XI', 'Referral-card conversions', 'Payout ($)'];
+  const head = ['Week', 'Rep code', 'Rep', 'Type', 'Signups', 'Verified first orders', 'Starting XI', 'Referral-card conversions', 'Chargebacks', 'Taken back ($)', 'Payout ($)'];
   const lines = report.rows.map((r) =>
     [
       `${report.week} to ${report.weekEnd}`,
@@ -221,11 +252,13 @@ export function payoutReportCsv(report: PayoutReport): string {
       r.verified,
       r.startingXi.length ? r.startingXi.map((n) => `#${n}`).join(' ') : 0,
       r.cardConversions,
+      r.chargebacks,
+      r.deduction.toFixed(2),
       r.amount.toFixed(2),
     ]
       .map(csvCell)
       .join(',')
   );
-  lines.push(['', '', '', '', '', '', '', 'Total', report.total.toFixed(2)].map(csvCell).join(','));
+  lines.push(['', '', '', '', '', '', '', '', '', 'Total', report.total.toFixed(2)].map(csvCell).join(','));
   return [head.join(','), ...lines].join('\n') + '\n';
 }

@@ -105,6 +105,7 @@ import {
   lastClosedWeek,
   recordRepConversion,
   markRepConversionRefunded,
+  markRepConversionChargedBack,
   droppedOff,
   startingXi,
   buildPayoutReport,
@@ -236,8 +237,68 @@ describe('The weekly report', () => {
       expect.objectContaining({ code: '1D-W1-JM', kind: 'field', signups: 2, verified: 2, startingXi: [3, 4], amount: 70 }),
     ]);
     const csv = payoutReportCsv(report);
-    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Payout ($)');
-    expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,70.00');
+    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Taken back ($),Payout ($)');
+    expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,0,0.00,70.00');
     expect(csv).toContain(',Total,80.00');
+  });
+});
+
+describe('A lost chargeback (client 2026-12-18)', () => {
+  const conv = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    customer_id: `cust-${id}`,
+    order_id: `o-${id}`,
+    rep_code: '1D-W1-JM',
+    rep_kind: 'field',
+    territory_id: '1D',
+    captured_at: '2026-10-06T15:00:00.000Z',
+    refunded_at: null,
+    charged_back_at: null,
+    ...over,
+  });
+
+  it('is noted once, the first time it is lost', async () => {
+    db.rep_conversions = [conv('a')];
+    await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-14T15:00:00Z'));
+    await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-21T15:00:00Z'));
+    expect(db.rep_conversions[0].charged_back_at).toBe('2026-10-14T15:00:00.000Z');
+  });
+
+  it('lost in the same week: it drops off and frees its Starting XI place, like a refund', () => {
+    expect(droppedOff({ captured_at: '2026-10-06T15:00:00.000Z', refunded_at: null, charged_back_at: '2026-10-09T15:00:00.000Z' })).toBe(true);
+    const xi = startingXi([conv('a', { charged_back_at: '2026-10-07T15:00:00.000Z' }), conv('b', { captured_at: '2026-10-08T15:00:00.000Z' })] as Conversion[]);
+    expect(xi.has('a')).toBe(false);
+    expect(xi.get('b')).toBe(1);
+  });
+
+  it("lost in a later week: the paid week doesn't change, the commission comes off the week it's lost", async () => {
+    db.rep_conversions = [
+      // Paid in the week of Oct 5 as Starting XI #1 ($10 + $25), lost the week of Oct 12
+      conv('a', { charged_back_at: '2026-10-14T15:00:00.000Z' }),
+      // A driver's card conversion paid Oct 6 ($5), lost Oct 15
+      conv('d', { rep_code: '1D-W1-DR', rep_kind: 'driver', charged_back_at: '2026-10-15T15:00:00.000Z' }),
+      // A new verified first order on Jamie's code this week: Starting XI #2
+      conv('b', { captured_at: '2026-10-13T15:00:00.000Z' }),
+    ];
+    db.customers = [];
+    const paidWeek = await buildPayoutReport(supabase, '2026-10-05');
+    expect(paidWeek.rows).toEqual([
+      expect.objectContaining({ code: '1D-W1-DR', cardConversions: 1, chargebacks: 0, amount: 5 }),
+      expect.objectContaining({ code: '1D-W1-JM', verified: 1, startingXi: [1], chargebacks: 0, amount: 35 }),
+    ]);
+
+    const lostWeek = await buildPayoutReport(supabase, '2026-10-12');
+    expect(lostWeek.rows).toEqual([
+      expect.objectContaining({ code: '1D-W1-DR', cardConversions: 0, chargebacks: 1, deduction: 5, amount: -5 }),
+      expect.objectContaining({ code: '1D-W1-JM', verified: 1, startingXi: [2], chargebacks: 1, deduction: 35, amount: 0 }),
+    ]);
+    expect(lostWeek.total).toBe(-5);
+    expect(payoutReportCsv(lostWeek)).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,0,1,#2,0,1,35.00,0.00');
+  });
+
+  it('refunded in its own week and charged back later: never paid, so nothing is taken back', async () => {
+    db.rep_conversions = [conv('a', { refunded_at: '2026-10-07T15:00:00.000Z', charged_back_at: '2026-10-14T15:00:00.000Z' })];
+    db.customers = [];
+    expect((await buildPayoutReport(supabase, '2026-10-12')).rows).toEqual([]);
   });
 });

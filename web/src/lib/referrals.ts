@@ -187,7 +187,26 @@ export async function rewardReferralForDeliveredOrder(supabase: AdminClient, ord
     created_by: 'Referral',
   });
   if (error) return false; // already granted
-  await supabase.from('referrals').update({ status: 'rewarded', rewarded_at: new Date().toISOString() }).eq('id', referral.id);
+  const { data: moved } = await supabase
+    .from('referrals')
+    .update({ status: 'rewarded', rewarded_at: new Date().toISOString() })
+    .eq('id', referral.id)
+    .eq('status', 'pending')
+    .select('id');
+  if (!moved || moved.length === 0) {
+    // A full refund or lost chargeback voided it a moment ago: take the credit straight back
+    // (once: a unique index guards a second reversal)
+    await supabase.from('customer_credits').insert({
+      customer_id: referral.referrer_customer_id,
+      amount: -REFERRAL_AMOUNT,
+      reason: 'referral_reversed',
+      referral_id: referral.id,
+      order_id: orderId,
+      note: 'Referral credit taken back: the first order was refunded or charged back',
+      created_by: 'Referral',
+    });
+    return false;
+  }
 
   const { data: referrer } = await supabase.from('customers').select('full_name, phone, email, sms_consent').eq('id', referral.referrer_customer_id).maybeSingle();
   if (referrer) {
@@ -212,6 +231,73 @@ export async function rewardReferralIfDue(supabase: AdminClient, orderId: string
     await rewardReferralForDeliveredOrder(supabase, orderId);
   } catch (err) {
     reportError(source, err, { details: `Order ${orderId}: referral reward not checked after payment` });
+  }
+}
+
+/**
+ * The referred first order was fully refunded, or its chargeback was lost (client 2026-12-18):
+ * a referral not yet rewarded is voided so it never pays; a rewarded one takes the $15 back off
+ * the referrer's unused credit. If they have already spent some of it, only what is left is
+ * taken, and the owner gets an alert (never a note on the order: the customer can read those,
+ * and would know who shared the card). Once per referral: the status moves first, so a second
+ * refund or webhook does nothing.
+ */
+export type ReferralReversal = 'none' | 'voided' | 'reversed' | 'short';
+
+export async function reverseReferralForOrder(
+  supabase: AdminClient,
+  orderId: string,
+  why: 'refund' | 'chargeback',
+  by = 'Referral'
+): Promise<ReferralReversal> {
+  const { data: referral } = await supabase
+    .from('referrals')
+    .select('id, referrer_customer_id, status, source')
+    .eq('referred_order_id', orderId)
+    .maybeSingle();
+  if (!referral || (referral.status !== 'pending' && referral.status !== 'rewarded')) return 'none';
+  const { data: moved } = await supabase.from('referrals').update({ status: 'void' }).eq('id', referral.id).eq('status', referral.status).select('id');
+  if (!moved || moved.length === 0) return 'none'; // another refund or webhook got here first
+  if (referral.status === 'pending') {
+    // The $15 may have been granted a moment ago, before its status moved to rewarded
+    const { data: granted } = await supabase.from('customer_credits').select('id').eq('referral_id', referral.id).eq('reason', 'referral_reward').maybeSingle();
+    if (!granted) return 'voided';
+  }
+
+  const what = why === 'refund' ? 'was fully refunded' : 'was charged back';
+  const take = Math.min(REFERRAL_AMOUNT, await creditBalance(supabase, referral.referrer_customer_id));
+  if (take > 0) {
+    const { error } = await supabase.from('customer_credits').insert({
+      customer_id: referral.referrer_customer_id,
+      amount: -take,
+      reason: 'referral_reversed',
+      referral_id: referral.id,
+      order_id: orderId,
+      note: `Referral credit taken back: the first order ${what}`,
+      created_by: by,
+    });
+    if (error) reportError('referrals/reverse', error, { alert: true, details: `Referral ${referral.id}: credit not taken back after the order ${what}` });
+  }
+  if (take >= REFERRAL_AMOUNT) return 'reversed';
+
+  const spent = (REFERRAL_AMOUNT - take).toFixed(2);
+  const { data: order } = await supabase.from('orders').select('order_number').eq('id', orderId).maybeSingle();
+  const label = order?.order_number ? `Order #${order.order_number}` : `Order ${orderId}`;
+  const sharer = referral.source === 'card' ? 'the customer who shared the card' : 'the referring customer';
+  reportError(
+    `referrals/reverse/${referral.id}`,
+    `${label} ${what}, but $${spent} of the $${REFERRAL_AMOUNT} referral credit given to ${sharer} was already spent, so it could not be taken back.`,
+    { alert: true }
+  );
+  return 'short';
+}
+
+/** A full refund or lost chargeback: the referral comes back off. Never fails what called it. */
+export async function reverseReferralIfDue(supabase: AdminClient, orderId: string, why: 'refund' | 'chargeback', source: string): Promise<void> {
+  try {
+    await reverseReferralForOrder(supabase, orderId, why);
+  } catch (err) {
+    reportError(source, err, { details: `Order ${orderId}: referral credit not checked after the ${why}` });
   }
 }
 
