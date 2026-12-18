@@ -235,6 +235,8 @@ export function useBookingState() {
 
   // A field rep's code (client 2026-10-14): typed on Review, or from a rep's card (/book?rep=CODE)
   const [repCode, setRepCode] = useState('');
+  // "Who gave you this card?" (client 2026-12-18): the sharer's number, sent only with the $15
+  const [cardSharerPhone, setCardSharerPhone] = useState('');
   useEffect(() => {
     const rep = new URLSearchParams(window.location.search).get('rep');
     const code = rep ? rep.toUpperCase().replace(/[^0-9A-Z-]/g, '').slice(0, 20) : '';
@@ -468,6 +470,9 @@ export function useBookingState() {
     staleTime: 60 * 1000,
   });
   const introAmount = introCheck?.valid && promoForPlan?.discount_type !== 'referral' ? INTRO_DISCOUNT : 0;
+  // "Who gave you this card?": for a new customer on a rep code, unless a friend's code is the
+  // referral. The sharer earns even if a bigger promo code beat the $15: the card brought them.
+  const showCardSharer = Boolean(introCheck?.valid) && promoForPlan?.discount_type !== 'referral';
   const introFinancials = introAmount > 0 ? calculateOrderFinancials({ ...pricingBase, discountPercent: 0, discountAmount: introAmount }) : null;
   const introApplied = Boolean(introFinancials && introFinancials.finalTotal <= promoFinancials.finalTotal);
   const orderTwoAmount = planFrequency === 'one_time' && promoForPlan?.discount_type !== 'referral' && !introApplied ? orderTwo?.discount ?? 0 : 0;
@@ -599,6 +604,7 @@ export function useBookingState() {
       const payload = {
         idempotency_key: checkoutKeyRef.current ?? undefined,
         rep_code: repCode.trim() || null,
+        card_sharer_phone: showCardSharer && cardSharerPhone.trim() ? cardSharerPhone.trim() : null,
         customer: { full_name: fullName, email, phone },
         address: { street, unit, city, state: 'TX', zip, delivery_notes: deliveryNotes },
         handover_in_person: handoverInPerson,
@@ -777,6 +783,11 @@ export function useBookingState() {
     maxPickupDate,
     repCode,
     setRepCode,
+    // The box shows once a rep code's $15 is open to this customer, unless a friend's code is
+    // the referral (client 2026-12-18)
+    showCardSharer,
+    cardSharerPhone,
+    setCardSharerPhone,
     handleCompleteBooking,
   };
 }

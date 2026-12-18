@@ -8,7 +8,7 @@ import { draftToLine, instructionText, type AlterationDraft } from '@/lib/altera
 import styles from '@/app/book/page.module.css';
 import type { AppliedPromo } from '@/lib/promo';
 import { RepCodeField } from './RepCodeField';
-import { INTRO_LABEL } from '@/lib/intro-offer';
+import { CARD_SHARER_HELP, CARD_SHARER_LABEL, INTRO_LABEL } from '@/lib/intro-offer';
 import { ENV_FEE_LABEL, ENV_FEE_NOTE, FAILED_PICKUP_POLICY, SALES_TAX_LABEL } from '@/lib/published-prices';
 
 /** "15%" for percentage codes, "$5.00" for fixed-dollar codes (P05 AR-02) */
@@ -48,6 +48,10 @@ interface StepReviewProps {
   /** A field rep's code, optional (client 2026-10-14) */
   repCode?: string;
   setRepCode?: (val: string) => void;
+  /** "Who gave you this card?" once a rep code's $15 applies (client 2026-12-18) */
+  showCardSharer?: boolean;
+  cardSharerPhone?: string;
+  setCardSharerPhone?: (val: string) => void;
   subtotal: number;
   discountAmount: number;
   discountPercent: number;
@@ -96,6 +100,9 @@ export function StepReview({
   introDiscount = 0,
   repCode = '',
   setRepCode,
+  showCardSharer = false,
+  cardSharerPhone = '',
+  setCardSharerPhone,
   subtotal,
   discountAmount,
   discountPercent,
@@ -273,6 +280,22 @@ export function StepReview({
           {setRepCode && (
             <div style={{ marginTop: 'var(--space-3)' }}>
               <RepCodeField id="rep-code-input" value={repCode} onChange={setRepCode} />
+            </div>
+          )}
+          {showCardSharer && setCardSharerPhone && (
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <Input
+                id="card-sharer-phone"
+                label={CARD_SHARER_LABEL}
+                placeholder="(214) 555-0100"
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                maxLength={20}
+                value={cardSharerPhone}
+                onChange={(e) => setCardSharerPhone(e.target.value)}
+                helperText={CARD_SHARER_HELP}
+              />
             </div>
           )}
         </div>

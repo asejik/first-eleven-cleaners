@@ -25,7 +25,7 @@ const fake = {
 const capture = vi.hoisted(() => vi.fn());
 const textOwner = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/payment-capture', () => ({ captureOrderPayment: capture }));
-vi.mock('@/lib/referrals', () => ({ applyCreditToOrder: async () => 0 }));
+vi.mock('@/lib/referrals', () => ({ applyCreditToOrder: async () => 0, rewardReferralIfDue: async () => {} }));
 vi.mock('@/lib/rep-payouts', () => ({ recordRepConversion: vi.fn() }));
 vi.mock('@/lib/staff-alerts', () => ({ textOwner }));
 vi.mock('@/lib/error-reporting', () => ({ reportError: vi.fn() }));

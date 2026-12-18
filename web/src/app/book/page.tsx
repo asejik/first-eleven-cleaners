@@ -199,6 +199,9 @@ export default function BookingPage() {
             introDiscount={b.introDiscount}
             repCode={b.repCode}
             setRepCode={b.setRepCode}
+            showCardSharer={b.showCardSharer}
+            cardSharerPhone={b.cardSharerPhone}
+            setCardSharerPhone={b.setCardSharerPhone}
             subtotal={b.subtotal}
             discountAmount={b.discountAmount}
             discountPercent={b.discountPercent}

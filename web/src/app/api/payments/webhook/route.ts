@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { checkRateLimitAsync, getClientIp } from '@/lib/rate-limiter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordRepConversion } from '@/lib/rep-payouts';
+import { rewardReferralIfDue } from '@/lib/referrals';
 import { getAppBaseUrl } from '@/lib/constants';
 import { apiError } from '@/lib/api-errors';
 import { syncOrderRefundStateFromSquare } from '@/lib/refunds';
@@ -122,6 +123,8 @@ export async function POST(request: Request) {
               .eq('id', matchedOrder.id);
             // Now captured: a rep-coded first order is verified (client 2026-10-14)
             await recordRepConversion(supabase, matchedOrder.id);
+            // Already delivered: the referrer's $15 lands now it's paid (client 2026-12-18)
+            await rewardReferralIfDue(supabase, matchedOrder.id, 'payments/webhook');
           }
         } else if (paymentId && paymentStatus === 'FAILED') {
           const { data: matchedOrder } = await supabase
