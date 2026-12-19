@@ -5,7 +5,12 @@ import { reportError } from '@/lib/error-reporting';
 import { STAFF_ROLE_LABELS } from '@/lib/staff-routes';
 import type { StaffRole } from '@/types';
 
-const WORK_PAGES: Record<StaffRole, string> = { driver: '/staff/driver', intake_staff: '/mission-control/intake', rep: '/rep' };
+const WORK_PAGES: Record<StaffRole, string> = {
+  driver: '/staff/driver',
+  intake_staff: '/mission-control/intake',
+  rep: '/rep',
+  sales_manager: '/mission-control/sales',
+};
 
 /**
  * Emails a new staff member a one-time link to set their own password (client 2026-12-02).

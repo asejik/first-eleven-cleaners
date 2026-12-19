@@ -5,9 +5,9 @@
 import type { OrderStatusKey, ServiceTypeKey, ZoneConfig } from '@/lib/constants';
 
 // --- User Roles ---
-export type UserRole = 'customer' | 'driver' | 'intake_staff' | 'rep' | 'admin' | 'staff';
+export type UserRole = 'customer' | 'driver' | 'intake_staff' | 'rep' | 'sales_manager' | 'admin' | 'staff';
 /** Roles the owner can give a staff login */
-export type StaffRole = 'driver' | 'intake_staff' | 'rep';
+export type StaffRole = 'driver' | 'intake_staff' | 'rep' | 'sales_manager';
 
 // --- Customer ---
 export interface Customer {

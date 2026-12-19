@@ -143,7 +143,7 @@ export async function verifyApiAuth(
   // Authoritative role resolution: the server-controlled customers.role column only (SEC-02).
   // Never grant roles by email address or user-editable metadata.
   let userRole: UserRole = 'customer';
-  if (customer.role && ['admin', 'driver', 'intake_staff', 'rep', 'customer'].includes(customer.role)) {
+  if (customer.role && ['admin', 'driver', 'intake_staff', 'rep', 'sales_manager', 'customer'].includes(customer.role)) {
     userRole = customer.role;
   }
 
@@ -153,6 +153,8 @@ export async function verifyApiAuth(
     effectiveRoles.add('admin');
     effectiveRoles.add('intake_staff');
     effectiveRoles.add('driver');
+    // The owner can do everything the sales manager can (Phase 2, docs/phase-2/access.md)
+    effectiveRoles.add('sales_manager');
   }
   if (userRole === 'intake_staff') {
     effectiveRoles.add('intake_staff');

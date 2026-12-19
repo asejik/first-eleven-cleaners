@@ -1,6 +1,11 @@
 import type { StaffRole, UserRole } from '@/types';
 
-export const STAFF_ROLE_LABELS: Record<StaffRole, string> = { driver: 'Driver', intake_staff: 'Intake Specialist', rep: 'Field Rep' };
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  driver: 'Driver',
+  intake_staff: 'Intake Specialist',
+  rep: 'Field Rep',
+  sales_manager: 'Sales Manager',
+};
 
 /** Staff-only areas (Mission Control, intake, driver), where customer chrome is hidden (P05 AR-17). */
 const STAFF_PREFIXES = ['/mission-control', '/staff', '/admin', '/driver', '/rep'];
@@ -16,6 +21,8 @@ export function isStaffRoute(pathname: string): boolean {
  * prefix first.
  */
 const STAFF_PAGE_ROLES: ReadonlyArray<readonly [string, readonly UserRole[]]> = [
+  // The Sales Command Center (Phase 2): the sales manager sees no other Mission Control page
+  ['/mission-control/sales', ['admin', 'sales_manager']],
   ['/mission-control/intake', ['admin', 'intake_staff', 'driver']],
   ['/mission-control', ['admin']],
   ['/admin', ['admin']],

@@ -15,7 +15,7 @@ const CreateStaffSchema = z.object({
   full_name: personNameSchema,
   email: z.string().email('Please enter a valid email address'),
   phone: phoneSchema, // stored as E.164 (PR-18)
-  role: z.enum(['driver', 'intake_staff', 'rep']),
+  role: z.enum(['driver', 'intake_staff', 'rep', 'sales_manager']),
   password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 
@@ -68,7 +68,7 @@ export async function GET(request: Request) {
 
       // Determine staff role strictly from the server-controlled database role (SEC-02)
       let staffRole: StaffMember['role'] | null = null;
-      if (c.role === 'admin' || c.role === 'driver' || c.role === 'intake_staff' || c.role === 'rep') {
+      if (c.role === 'admin' || c.role === 'driver' || c.role === 'intake_staff' || c.role === 'rep' || c.role === 'sales_manager') {
         staffRole = c.role;
       }
 
@@ -93,7 +93,7 @@ export async function GET(request: Request) {
 
     // Sort: Admins first, then drivers, then intake
     staffList.sort((a, b) => {
-      const roleOrder = { admin: 0, driver: 1, intake_staff: 2, rep: 3 };
+      const roleOrder = { admin: 0, driver: 1, intake_staff: 2, sales_manager: 3, rep: 4 };
       return roleOrder[a.role] - roleOrder[b.role];
     });
 
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
       .eq('email', cleanEmail)
       .maybeSingle();
 
-    if (existingCust && ['staff', 'admin', 'driver', 'intake_staff', 'rep'].includes(existingCust.role)) {
+    if (existingCust && ['staff', 'admin', 'driver', 'intake_staff', 'rep', 'sales_manager'].includes(existingCust.role)) {
       return NextResponse.json(
         { error: `An active staff member with email ${cleanEmail} is already in your roster.` },
         { status: 409 }

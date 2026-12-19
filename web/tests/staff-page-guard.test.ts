@@ -40,6 +40,9 @@ describe('Staff pages are checked on the server', () => {
   it('roles per page', () => {
     expect(staffPageRoles('/mission-control')).toEqual(['admin']);
     expect(staffPageRoles('/mission-control/intake')).toEqual(['admin', 'intake_staff', 'driver']);
+    expect(staffPageRoles('/mission-control/sales')).toEqual(['admin', 'sales_manager']);
+    expect(staffPageRoles('/mission-control/sales/team')).toEqual(['admin', 'sales_manager']);
+    expect(staffPageRoles('/mission-control/salesx')).toEqual(['admin']);
     expect(staffPageRoles('/staff/driver')).toEqual(['admin', 'driver']);
     expect(staffPageRoles('/admin')).toEqual(['admin']);
     expect(staffPageRoles('/driver')).toEqual(['admin', 'driver']);
@@ -83,8 +86,19 @@ describe('Staff pages are checked on the server', () => {
     expect(await visit('/mission-control')).toBe('/');
     expect(await visit('/staff/driver')).toBe('/');
 
+    // Phase 2: the sales manager sees the Sales Command Center and no other Mission Control page
+    state.role = 'sales_manager';
+    expect(await visit('/mission-control/sales')).toBe('allowed');
+    for (const path of ['/mission-control', '/mission-control/intake', '/staff/driver', '/admin', '/rep']) {
+      expect(await visit(path)).toBe('/');
+    }
+    for (const role of ['rep', 'driver', 'intake_staff']) {
+      state.role = role;
+      expect(await visit('/mission-control/sales')).toBe('/');
+    }
+
     state.role = 'admin';
-    for (const path of ['/mission-control', '/mission-control/intake', '/staff/driver']) {
+    for (const path of ['/mission-control', '/mission-control/intake', '/mission-control/sales', '/staff/driver']) {
       expect(await visit(path)).toBe('allowed');
     }
   });

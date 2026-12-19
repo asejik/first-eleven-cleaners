@@ -14,6 +14,7 @@ const ROLE_COLORS: Record<string, string> = {
   driver: '#3B82F6',
   intake_staff: '#10B981',
   rep: '#C9A14A',
+  sales_manager: '#F59E0B',
 };
 
 export function StaffRoster() {
@@ -121,7 +122,7 @@ export function StaffRoster() {
 
         {/* Filter Pills */}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
-          {(['all', 'driver', 'intake_staff', 'rep', 'admin'] as const).map((filter) => (
+          {(['all', 'driver', 'intake_staff', 'rep', 'sales_manager', 'admin'] as const).map((filter) => (
             <button
               key={filter}
               type="button"
@@ -146,6 +147,8 @@ export function StaffRoster() {
                 ? 'Intake'
                 : filter === 'rep'
                 ? 'Reps'
+                : filter === 'sales_manager'
+                ? 'Sales'
                 : 'Admins'}
             </button>
           ))}
@@ -205,6 +208,8 @@ export function StaffRoster() {
                         <Badge variant="cleaning" size="sm">⚖️ Intake Specialist</Badge>
                       ) : member.role === 'rep' ? (
                         <Badge variant="picked_up" size="sm">🪪 Field Rep</Badge>
+                      ) : member.role === 'sales_manager' ? (
+                        <Badge variant="picked_up" size="sm">🎯 Sales Manager</Badge>
                       ) : (
                         <Badge variant="warning" size="sm">⚡ Operations Director</Badge>
                       )}

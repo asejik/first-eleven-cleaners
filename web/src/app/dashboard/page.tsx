@@ -32,6 +32,8 @@ export default function DashboardPage() {
       router.replace(ROUTES.intake);
     } else if (user?.role === 'rep') {
       router.replace(ROUTES.rep);
+    } else if (user?.role === 'sales_manager') {
+      router.replace(ROUTES.salesCommandCenter);
     }
   }, [user, router, isCustomerPreview]);
 

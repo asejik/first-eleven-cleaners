@@ -57,6 +57,8 @@ export default function LoginPage() {
         router.push(ROUTES.intake);
       } else if (res.role === 'rep') {
         router.push(ROUTES.rep);
+      } else if (res.role === 'sales_manager') {
+        router.push(ROUTES.salesCommandCenter);
       } else {
         router.push(ROUTES.dashboard);
       }
