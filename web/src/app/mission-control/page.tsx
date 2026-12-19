@@ -535,15 +535,15 @@ To send it out anyway, type the reason for the override (it is logged):`);
                   <RoutineMembersPanel />
                   <TerritoriesPanel />
                   <RepsPanel />
-                  <RepPayoutsPanel />
                 </div>
               )}
 
-              {/* The van wrap, VAN-01 (client 2026-10-23), the $15 card per rep (2026-12-18), then the order-two rate (client 2026-10-14) */}
+              {/* The van wrap, VAN-01 (client 2026-10-23), the $15 card per rep (2026-12-18), the reps' weekly payouts, then the order-two rate (client 2026-10-14) */}
               {activeTab === 'order_two' && (
                 <div style={{ display: 'grid', gap: '16px' }}>
                   <VanReportPanel />
                   <CardReportPanel />
+                  <RepPayoutsPanel />
                   <OrderTwoPanel />
                 </div>
               )}
