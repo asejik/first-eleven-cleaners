@@ -6,6 +6,8 @@ import { normalizeRepCode, parseRepCode } from '@/lib/reps';
 import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api-errors';
+import { reportError } from '@/lib/error-reporting';
+import { chargebackOwed } from '@/lib/rep-payouts';
 
 /**
  * Field reps (client 2026-10-14): the owner's list of rep codes, TERRITORY-WAVE-REP (e.g.
@@ -109,15 +111,26 @@ export async function POST(request: Request) {
       .eq('code', code)
       .select('code');
     if (!changed || changed.length === 0) return NextResponse.json({ error: 'No rep has that code.' }, { status: 404 });
+    // A rep switched off with chargebacks not yet recovered (client 2026-12-19): flag it to the owner
+    let owed = 0;
+    if (body.action === 'set_active' && !body.active) {
+      owed = await chargebackOwed(supabase, code).catch((err) => {
+        reportError('api/mission-control/reps', err, { alert: true, details: `${code} switched off: chargebacks still owed could not be checked` });
+        return 0;
+      });
+      if (owed > 0) {
+        reportError(`rep-payouts/left/${code}`, `${code} was switched off with $${owed.toFixed(2)} of chargebacks not recovered from their commissions. Write it off, or switch the code back on to keep recovering it.`, { alert: true });
+      }
+    }
     await recordAdminAction(supabase, {
       actor: auth.customer,
       action: body.action === 'set_kind' ? 'rep.kind' : body.active ? 'rep.activate' : 'rep.deactivate',
       targetType: 'rep',
       targetId: code,
-      details: body.action === 'set_kind' ? { kind: body.kind } : {},
+      details: body.action === 'set_kind' ? { kind: body.kind } : owed > 0 ? { chargebacks_not_recovered: owed } : {},
       ip: getClientIp(request),
     });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, ...(owed > 0 ? { chargebacksOwed: owed } : {}) });
   } catch (err: unknown) {
     return apiError('api/mission-control/reps', err, 500);
   }

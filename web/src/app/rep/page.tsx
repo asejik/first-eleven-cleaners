@@ -13,7 +13,7 @@ interface RepData {
   weeks: Array<{
     week: string;
     weekEnd: string;
-    rows: Array<{ code: string; signups: number; verified: number; startingXi: number[]; chargebacks: number; deduction: number; amount: number }>;
+    rows: Array<{ code: string; signups: number; verified: number; startingXi: number[]; chargebacks: number; deduction: number; earned: number; adjustment: number; owedAfter: number; amount: number }>;
     total: number;
   }>;
 }
@@ -68,7 +68,24 @@ function RepDashboard() {
                     </td>
                     <td>
                       ${r.amount.toFixed(2)}
-                      {r.chargebacks > 0 && ` (after $${r.deduction.toFixed(2)} taken back for ${r.chargebacks} chargeback${r.chargebacks > 1 ? 's' : ''})`}
+                      {r.chargebacks > 0 && (
+                        <span className={styles.muted}>
+                          <br />
+                          {r.chargebacks} chargeback{r.chargebacks > 1 ? 's' : ''} lost this week (${r.deduction.toFixed(2)} of commission)
+                        </span>
+                      )}
+                      {r.adjustment > 0 && (
+                        <span className={styles.muted}>
+                          <br />
+                          Earned ${r.earned.toFixed(2)}, chargeback adjustment −${r.adjustment.toFixed(2)}
+                        </span>
+                      )}
+                      {r.owedAfter > 0 && (
+                        <span className={styles.muted}>
+                          <br />
+                          Still to recover from your next commissions: ${r.owedAfter.toFixed(2)}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

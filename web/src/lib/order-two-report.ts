@@ -2,6 +2,7 @@ import type { createAdminClient } from '@/lib/supabase/admin';
 import { ORDER_TWO_WINDOW_DAYS } from '@/lib/constants';
 import { addDaysToDate, dayOfWeek, texasDate } from '@/lib/texas-time';
 import { TESTED_MESSAGES, type MessageTests } from '@/lib/message-tests';
+import { allRows } from '@/lib/supabase/all-rows';
 
 /**
  * The Growth panel (client 2026-10-14): "the metric we live by: a customer who completes 2
@@ -176,18 +177,6 @@ export function buildOrderTwoReport(input: ReportInput, weeks: number, today: st
   };
 }
 
-const PAGE = 1000;
-
-/** Every row of a query, a page at a time (the API returns at most 1,000 per request). */
-async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let start = 0; ; start += PAGE) {
-    const { data, error } = await page(start, start + PAGE - 1);
-    if (error) throw error;
-    out.push(...(data ?? []));
-    if (!data || data.length < PAGE) return out;
-  }
-}
 
 type One<T> = T | T[] | null | undefined;
 const firstOf = <T,>(v: One<T>): T | null => (Array.isArray(v) ? v[0] : v) ?? null;

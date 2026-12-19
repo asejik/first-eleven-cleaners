@@ -9,7 +9,8 @@ import { useUIStore } from '@/stores/ui-store';
  * Weekly payouts (client 2026-10-14): per rep code, Monday to Sunday, ready Monday morning.
  * Verified first orders are counted when the card is charged; one fully refunded in the same
  * week drops off. Field reps: per order plus the Starting XI bonus; drivers: per conversion.
- * A chargeback lost in a later week takes that commission off the later week (2026-12-18).
+ * A chargeback lost in a later week takes that commission back (2026-12-18); a payout never goes
+ * below $0, so what's left carries over to the rep's next commissions (2026-12-19).
  */
 interface Rates {
   fieldPerOrder: number;
@@ -26,7 +27,11 @@ interface Row {
   cardConversions: number;
   chargebacks: number;
   deduction: number;
+  earned: number;
+  adjustment: number;
+  owedAfter: number;
   amount: number;
+  active: boolean;
 }
 interface Report {
   week: string;
@@ -139,8 +144,20 @@ export function RepPayoutsPanel() {
                     <td style={cell}>{r.kind === 'field' ? r.verified : '—'}</td>
                     <td style={cell}>{r.startingXi.length ? r.startingXi.map((n) => `#${n}`).join(' ') : r.kind === 'field' ? '0' : '—'}</td>
                     <td style={cell}>{r.kind === 'driver' ? r.cardConversions : '—'}</td>
-                    <td style={cell}>{r.chargebacks ? `${r.chargebacks} (−${money(r.deduction)})` : '—'}</td>
-                    <td style={cell}>{money(r.amount)}</td>
+                    <td style={cell}>{r.chargebacks ? `${r.chargebacks} lost (${money(r.deduction)})` : '—'}</td>
+                    <td style={cell}>
+                      {money(r.amount)}
+                      {r.adjustment > 0 && (
+                        <div style={small}>
+                          Earned {money(r.earned)}, chargeback adjustment −{money(r.adjustment)}
+                        </div>
+                      )}
+                      {r.owedAfter > 0 && (
+                        <div style={{ ...small, color: r.active ? '#94a3b8' : '#fca5a5' }}>
+                          {r.active ? `Still to recover: ${money(r.owedAfter)}` : `Rep switched off: ${money(r.owedAfter)} not recovered, to write off`}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
                 <tr>
@@ -162,7 +179,7 @@ export function RepPayoutsPanel() {
             )}
           </p>
           <p style={small}>
-            Verified means the card was charged, not just booked. An order fully refunded or charged back in the same week drops off; a chargeback lost in a later week takes its commission off that week. Starting XI is the first 11 verified first orders on a field rep&apos;s code in each territory.
+            Verified means the card was charged, not just booked. An order fully refunded or charged back in the same week drops off; a chargeback lost in a later week takes its commission back. A payout never goes below $0: what can&apos;t be taken back that week comes off the rep&apos;s next commissions. Starting XI is the first 11 verified first orders on a field rep&apos;s code in each territory.
           </p>
         </div>
       )}
