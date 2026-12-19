@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         return {
           week: report.week,
           weekEnd: report.weekEnd,
-          rows: rows.map((r) => ({ code: r.code, signups: r.signups, verified: r.verified + r.cardConversions, startingXi: r.startingXi, chargebacks: r.chargebacks, deduction: r.deduction, amount: r.amount })),
+          rows: rows.map((r) => ({ code: r.code, signups: r.signups, verified: r.verified + r.cardConversions, startingXi: r.startingXi, chargebacks: r.chargebacks, deduction: r.deduction, earned: r.earned, adjustment: r.adjustment, owedAfter: r.owedAfter, amount: r.amount })),
           total: Math.round(rows.reduce((sum, r) => sum + r.amount, 0) * 100) / 100,
         };
       }),

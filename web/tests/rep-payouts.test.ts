@@ -20,13 +20,15 @@ function table(name: string) {
   let head = false;
   let conflict: string | null = null;
   let limit = Infinity;
+  let offset = 0;
   let sortBy: string | null = null;
   let keepExisting = false;
   const rows = () => (db[name] ||= []);
   const matching = () => {
     const hit = rows().filter((r) => filters.every((f) => f(r)));
     if (sortBy) hit.sort((a, b) => String(a[sortBy!]).localeCompare(String(b[sortBy!])));
-    return hit.slice(0, limit);
+    // Like the API: at most 1,000 rows per request, whatever .limit() asks for
+    return hit.slice(offset, offset + Math.min(limit, 1000));
   };
   const unique: Record<string, string[]> = { referral_codes: ['customer_id', 'code'], customer_credits: [] };
   const run = (): { data: unknown; error: unknown; count?: number } => {
@@ -70,6 +72,7 @@ function table(name: string) {
     lt: (c: string, v: string) => (filters.push((r) => String(r[c]) < v), b),
     order: (c: string) => ((sortBy = c), b),
     limit: (n: number) => ((limit = n), b),
+    range: (a: number, z: number) => ((offset = a), (limit = z - a + 1), b),
     single: async () => {
       const r = run();
       return { ...r, data: Array.isArray(r.data) ? r.data[0] ?? null : r.data };
@@ -98,6 +101,11 @@ vi.mock('@/lib/rate-limiter', () => ({ checkRateLimitAsync: async () => ({ allow
 vi.mock('@/lib/messaging', () => ({ messagingService: { dispatchStageNotification: async () => ({ success: true }) } }));
 const contact = vi.fn(async () => ({ ok: true }));
 vi.mock('@/lib/messaging/contact', () => ({ sendContactMessage: (...a: unknown[]) => contact(...(a as [])), sendSms: async () => ({ ok: true }) }));
+const alertSpy = vi.fn();
+vi.mock('@/lib/error-reporting', async (original) => ({
+  ...(await original<typeof import('@/lib/error-reporting')>()),
+  reportError: (...a: unknown[]) => alertSpy(...a),
+}));
 
 
 import {
@@ -110,6 +118,7 @@ import {
   startingXi,
   buildPayoutReport,
   payoutReportCsv,
+  chargebackOwed,
   type Conversion,
 } from '@/lib/rep-payouts';
 
@@ -237,8 +246,8 @@ describe('The weekly report', () => {
       expect.objectContaining({ code: '1D-W1-JM', kind: 'field', signups: 2, verified: 2, startingXi: [3, 4], amount: 70 }),
     ]);
     const csv = payoutReportCsv(report);
-    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Taken back ($),Payout ($)');
-    expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,0,0.00,70.00');
+    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Chargebacks lost ($),Earned ($),Chargeback adjustment ($),Still to recover ($),Payout ($)');
+    expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,0,0.00,70.00,0.00,0.00,70.00');
     expect(csv).toContain(',Total,80.00');
   });
 });
@@ -289,16 +298,144 @@ describe('A lost chargeback (client 2026-12-18)', () => {
 
     const lostWeek = await buildPayoutReport(supabase, '2026-10-12');
     expect(lostWeek.rows).toEqual([
-      expect.objectContaining({ code: '1D-W1-DR', cardConversions: 0, chargebacks: 1, deduction: 5, amount: -5 }),
-      expect.objectContaining({ code: '1D-W1-JM', verified: 1, startingXi: [2], chargebacks: 1, deduction: 35, amount: 0 }),
+      // Never below $0 (client 2026-12-19): the driver's $5 carries over
+      expect.objectContaining({ code: '1D-W1-DR', cardConversions: 0, chargebacks: 1, deduction: 5, earned: 0, adjustment: 0, owedAfter: 5, amount: 0 }),
+      expect.objectContaining({ code: '1D-W1-JM', verified: 1, startingXi: [2], chargebacks: 1, deduction: 35, earned: 35, adjustment: 35, owedAfter: 0, amount: 0 }),
     ]);
-    expect(lostWeek.total).toBe(-5);
-    expect(payoutReportCsv(lostWeek)).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,0,1,#2,0,1,35.00,0.00');
+    expect(lostWeek.total).toBe(0);
+    expect(payoutReportCsv(lostWeek)).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,0,1,#2,0,1,35.00,35.00,35.00,0.00,0.00');
   });
 
   it('refunded in its own week and charged back later: never paid, so nothing is taken back', async () => {
     db.rep_conversions = [conv('a', { refunded_at: '2026-10-07T15:00:00.000Z', charged_back_at: '2026-10-14T15:00:00.000Z' })];
     db.customers = [];
     expect((await buildPayoutReport(supabase, '2026-10-12')).rows).toEqual([]);
+  });
+});
+
+describe('Chargeback carry-over (client 2026-12-19)', () => {
+  // "A payout should never show below $0. Take it off their next commissions only, and show it
+  // as its own line ... If a rep leaves before it's recovered, just flag it to me."
+  const conv = (id: string, captured: string, over: Record<string, unknown> = {}) => ({
+    id,
+    customer_id: `cust-${id}`,
+    order_id: `o-${id}`,
+    rep_code: '1D-W1-JM',
+    rep_kind: 'field',
+    territory_id: '1F',
+    captured_at: captured,
+    refunded_at: null,
+    charged_back_at: null,
+    ...over,
+  });
+  // Starting XI in 1F is already full, so every order here pays the $10 base only
+  const fullXi = Array.from({ length: 11 }, (_, i) =>
+    conv(`x${i}`, '2026-09-01T15:00:00.000Z', { rep_code: 'OTHER', customer_id: `xc${i}` })
+  );
+
+  beforeEach(() => {
+    db.customers = [];
+  });
+
+  it('a payout never goes below $0: what is still owed carries over and comes off later commissions', async () => {
+    db.rep_conversions = [
+      ...fullXi,
+      // Four orders paid the week of Sep 28 ($40), all four chargebacks lost the week of Oct 5
+      ...['a', 'b', 'c', 'd'].map((id) => conv(id, '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' })),
+      // Week of Oct 5: one new order ($10)
+      conv('e', '2026-10-08T15:00:00.000Z'),
+      // Week of Oct 12: two new orders ($20)
+      conv('f', '2026-10-13T15:00:00.000Z'),
+      conv('g', '2026-10-14T15:00:00.000Z'),
+      // Week of Oct 19: nothing. Week of Oct 26: three new orders ($30)
+      conv('h', '2026-10-27T15:00:00.000Z'),
+      conv('i', '2026-10-28T15:00:00.000Z'),
+      conv('j', '2026-10-29T15:00:00.000Z'),
+    ];
+    const week = async (w: string) => (await buildPayoutReport(supabase, w)).rows.find((r) => r.code === '1D-W1-JM');
+
+    expect(await week('2026-09-28')).toMatchObject({ earned: 40, chargebacks: 0, adjustment: 0, owedAfter: 0, amount: 40 });
+    // $40 lost, $10 earned: $10 taken back, $0 paid, $30 still to recover
+    expect(await week('2026-10-05')).toMatchObject({ earned: 10, chargebacks: 4, deduction: 40, owedBefore: 0, adjustment: 10, owedAfter: 30, amount: 0 });
+    // $20 earned, all of it taken back; $10 still to recover
+    expect(await week('2026-10-12')).toMatchObject({ earned: 20, chargebacks: 0, owedBefore: 30, adjustment: 20, owedAfter: 10, amount: 0 });
+    // Nothing earned: nothing paid, but the rep still shows with what they owe
+    expect(await week('2026-10-19')).toMatchObject({ earned: 0, owedBefore: 10, adjustment: 0, owedAfter: 10, amount: 0 });
+    // $30 earned: the last $10 comes off, $20 paid, nothing left
+    expect(await week('2026-10-26')).toMatchObject({ earned: 30, owedBefore: 10, adjustment: 10, owedAfter: 0, amount: 20 });
+    // All settled: the rep drops out of a quiet week again
+    expect(await week('2026-11-02')).toBeUndefined();
+  });
+
+  it('every row and the total are at least $0; the CSV shows the adjustment as its own line', async () => {
+    db.rep_conversions = [
+      ...fullXi,
+      conv('a', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' }),
+      conv('d', '2026-09-29T15:00:00.000Z', { rep_code: '1D-W1-DR', rep_kind: 'driver', charged_back_at: '2026-10-07T15:00:00.000Z' }),
+      conv('e', '2026-10-08T15:00:00.000Z', { rep_code: '1D-W1-DR', rep_kind: 'driver' }),
+    ];
+    const report = await buildPayoutReport(supabase, '2026-10-05');
+    for (const r of report.rows) expect(r.amount).toBeGreaterThanOrEqual(0);
+    expect(report.total).toBe(0);
+    const csv = payoutReportCsv(report);
+    // Driver: $5 lost, $5 earned, $5 adjustment, nothing left, $0 paid
+    expect(csv).toContain('2026-10-05 to 2026-10-11,1D-W1-DR,Dana Driver,Driver,0,0,0,1,1,5.00,5.00,5.00,0.00,0.00');
+    // Field rep: $10 lost, nothing earned, $10 still to recover
+    expect(csv).toContain('2026-10-05 to 2026-10-11,1D-W1-JM,Jamie M,Field rep,0,0,0,0,1,10.00,0.00,0.00,10.00,0.00');
+  });
+
+  it('a chargeback lost in the same week still just drops off; nothing carries over', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2026-10-06T15:00:00.000Z', { charged_back_at: '2026-10-08T15:00:00.000Z' }), conv('b', '2026-10-13T15:00:00.000Z')];
+    expect((await buildPayoutReport(supabase, '2026-10-05')).rows.find((r) => r.code === '1D-W1-JM')).toBeUndefined();
+    expect((await buildPayoutReport(supabase, '2026-10-12')).rows.find((r) => r.code === '1D-W1-JM')).toMatchObject({ earned: 10, adjustment: 0, owedAfter: 0, amount: 10 });
+  });
+
+  it('a past week never changes when a chargeback is lost after it', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-21T15:00:00.000Z' }), conv('b', '2026-10-13T15:00:00.000Z')];
+    expect((await buildPayoutReport(supabase, '2026-10-12')).rows.find((r) => r.code === '1D-W1-JM')).toMatchObject({ earned: 10, adjustment: 0, amount: 10 });
+  });
+
+  it('a rep who left with money still owed is marked, so the owner can write it off', async () => {
+    db.reps = [{ code: '1D-W1-JM', territory_id: '1D', rep_name: 'Jamie M', kind: 'field', active: false }];
+    db.rep_conversions = [...fullXi, conv('a', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' })];
+    const row = (await buildPayoutReport(supabase, '2026-10-12')).rows.find((r) => r.code === '1D-W1-JM');
+    expect(row).toMatchObject({ active: false, owedAfter: 10, amount: 0 });
+    expect(await chargebackOwed(supabase, '1D-W1-JM', new Date('2026-10-14T15:00:00Z'))).toBe(10);
+    expect(await chargebackOwed(supabase, '1D-W1-DR', new Date('2026-10-14T15:00:00Z'))).toBe(0);
+  });
+});
+
+describe('Chargeback carry-over: a rep who has left, and long histories', () => {
+  const conv = (id: string, captured: string, over: Record<string, unknown> = {}) => ({
+    id, customer_id: `cust-${id}`, order_id: `o-${id}`, rep_code: '1D-W1-JM', rep_kind: 'driver', territory_id: '1D',
+    captured_at: captured, refunded_at: null, charged_back_at: null, ...over,
+  });
+  beforeEach(() => {
+    db.customers = [];
+    alertSpy.mockReset();
+  });
+
+  it('a chargeback lost after the rep was switched off is flagged to the owner', async () => {
+    db.reps = [{ code: '1D-W1-JM', territory_id: '1D', rep_name: 'Jamie M', kind: 'driver', active: false }];
+    db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z')];
+    await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-21T15:00:00Z'));
+    expect(db.rep_conversions[0].charged_back_at).toBe('2026-10-21T15:00:00.000Z');
+    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining("$5.00 of chargebacks can't be recovered"), { alert: true });
+  });
+
+  it('no flag while the rep is still active: it comes off their next commissions instead', async () => {
+    db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z', { rep_code: '1D-W1-DR' })];
+    await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-21T15:00:00Z'));
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('reads the whole history a page at a time, past the 1,000-row limit', async () => {
+    db.reps = [{ code: '1D-W1-DR', territory_id: '1D', rep_name: 'Dana Driver', kind: 'driver', active: true }];
+    // 1,200 conversions paid the week of Sep 28 ($6,000), all charged back the week of Oct 5
+    db.rep_conversions = Array.from({ length: 1200 }, (_, i) =>
+      conv(`c${String(i).padStart(4, '0')}`, '2026-09-29T15:00:00.000Z', { rep_code: '1D-W1-DR', charged_back_at: '2026-10-07T15:00:00.000Z' })
+    );
+    const row = (await buildPayoutReport(supabase, '2026-10-05')).rows[0];
+    expect(row).toMatchObject({ chargebacks: 1200, deduction: 6000, owedAfter: 6000, amount: 0 });
   });
 });

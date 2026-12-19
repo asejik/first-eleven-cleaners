@@ -55,6 +55,13 @@ vi.mock('@/lib/supabase/auth-helpers', () => ({
 }));
 vi.mock('@/lib/rate-limiter', () => ({ checkRateLimitAsync: async () => ({ allowed: true, remaining: 9 }), getClientIp: () => '127.0.0.1' }));
 vi.mock('@/lib/resend', () => ({ buildWelcomeEmailHtml: () => '<p>hi</p>', sendEmail: async () => ({ success: true, id: 'm1' }) }));
+const owedSpy = vi.fn(async (): Promise<number> => 0);
+vi.mock('@/lib/rep-payouts', async (original) => ({ ...(await original<typeof import('@/lib/rep-payouts')>()), chargebackOwed: () => owedSpy() }));
+const alertSpy = vi.fn();
+vi.mock('@/lib/error-reporting', async (original) => ({
+  ...(await original<typeof import('@/lib/error-reporting')>()),
+  reportError: (...a: unknown[]) => alertSpy(...a),
+}));
 
 import { normalizeRepCode, parseRepCode } from '@/lib/reps';
 import { GET as repCodeGET } from '@/app/api/rep-code/route';
@@ -144,5 +151,36 @@ describe('The rep code at signup', () => {
     db.customers = [{ id: 'c1', email: 'old@example.com', created_at: '2025-01-01T00:00:00Z', rep_code: null }];
     await welcome('old@example.com', '1D-W1-JM');
     expect(db.customers[0].rep_code).toBeNull();
+  });
+});
+
+describe('A rep switched off with chargebacks not recovered (client 2026-12-19)', () => {
+  beforeEach(() => {
+    db.reps = [{ code: '1D-W1-JM', territory_id: '1D', rep_name: 'Jamie M', kind: 'field', active: true }];
+    owedSpy.mockReset();
+    alertSpy.mockReset();
+  });
+
+  it('flags it to the owner, with the amount, and notes it in the audit log', async () => {
+    owedSpy.mockResolvedValue(15);
+    const res = await reps({ action: 'set_active', code: '1D-W1-JM', active: false });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: true, chargebacksOwed: 15 });
+    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining('$15.00 of chargebacks not recovered'), { alert: true });
+    expect(db.admin_audit_logs?.[0]).toMatchObject({ action: 'rep.deactivate', details: { chargebacks_not_recovered: 15 } });
+  });
+
+  it('says nothing when nothing is owed, or when a rep is switched back on', async () => {
+    expect((await reps({ action: 'set_active', code: '1D-W1-JM', active: false })).status).toBe(200);
+    expect(await reps({ action: 'set_active', code: '1D-W1-JM', active: true }).then((r) => r.json())).toEqual({ success: true });
+    expect(owedSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('still switches the rep off if the check fails, and alerts that it could not check', async () => {
+    owedSpy.mockRejectedValue(new Error('db down'));
+    expect((await reps({ action: 'set_active', code: '1D-W1-JM', active: false })).status).toBe(200);
+    expect(db.reps[0]).toMatchObject({ active: false });
+    expect(alertSpy).toHaveBeenCalledWith('api/mission-control/reps', expect.any(Error), expect.objectContaining({ alert: true }));
   });
 });
