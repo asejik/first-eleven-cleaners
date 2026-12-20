@@ -93,7 +93,7 @@ export function MobileNav() {
       </nav>
     );
   }
-  if (isMounted && (user?.role === 'rep' || user?.role === 'intake_staff')) return null;
+  if (isMounted && (user?.role === 'rep' || user?.role === 'intake_staff' || user?.role === 'sales_manager')) return null;
 
   // Customer or Guest Navigation
   const isHome = pathname === '/';

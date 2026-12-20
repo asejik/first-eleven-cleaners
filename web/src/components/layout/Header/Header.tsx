@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, Mail, MapPin, Phone, Scale, Settings, Truck, User, Zap, type LucideIcon } from 'lucide-react';
+import { Building2, Mail, MapPin, Phone, Scale, Settings, Target, Truck, User, Zap, type LucideIcon } from 'lucide-react';
 import { ROUTES, SUPPORT_EMAIL, SUPPORT_PHONE } from '@/lib/constants';
 import { SUPPORT_EMAIL_HREF, SUPPORT_PHONE_HREF } from '@/lib/contact';
 import { Button, Badge, ButtonLink, Icon } from '@/components/ui';
@@ -45,6 +45,11 @@ export function Header() {
     homeHref = ROUTES.rep;
     navLinks = [
       { href: ROUTES.rep, label: 'My Rep Page', icon: User },
+    ];
+  } else if (isAuth && role === 'sales_manager') {
+    homeHref = ROUTES.salesCommandCenter;
+    navLinks = [
+      { href: ROUTES.salesCommandCenter, label: 'Sales Command Center', icon: Target },
     ];
   } else if (isAuth && role === 'intake_staff') {
     homeHref = ROUTES.intake;
@@ -128,6 +133,10 @@ export function Header() {
               ) : role === 'rep' ? (
                 <Badge variant="info" size="md">
                   <Icon icon={User} /> {user?.full_name || 'Rep'}
+                </Badge>
+              ) : role === 'sales_manager' ? (
+                <Badge variant="info" size="md">
+                  <Icon icon={Target} /> {user?.full_name || 'Sales Manager'}
                 </Badge>
               ) : role === 'admin' ? (
                 // The name links to Profile, where it can be changed (client review 2026-10-20)

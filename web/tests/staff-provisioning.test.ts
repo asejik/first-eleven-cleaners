@@ -55,7 +55,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 import { POST } from '@/app/api/staff/route';
 
-function addStaff() {
+function addStaff(role = 'driver') {
   return POST(
     new Request('http://localhost/api/staff', {
       method: 'POST',
@@ -64,7 +64,7 @@ function addStaff() {
         full_name: 'Driver Person',
         email: 'driver.person@example.com',
         phone: '2145550100',
-        role: 'driver',
+        role,
         password: 'AdminChosen#2026',
       }),
     })
@@ -106,6 +106,14 @@ describe('Adding staff never overwrites or returns passwords (SEC-22)', () => {
     expect(state.emails[0].to).toBe('driver.person@example.com');
     expect(state.emails[0].html).toContain('token_hash=tok123&amp;type=recovery');
     expect(state.emails[0].html).not.toContain('AdminChosen#2026');
+  });
+
+  // Phase 2: a sales manager's welcome email points at the Sales Command Center
+  it('adds a sales manager and links them to the Sales Command Center', async () => {
+    const res = await addStaff('sales_manager');
+    expect(res.status).toBe(200);
+    expect(state.authCreates[0]).toMatchObject({ user_metadata: expect.objectContaining({ role: 'sales_manager' }) });
+    expect(state.emails[0].html).toContain('Sales Manager');
   });
 
   it('still adds the staff member when the email fails, and says so', async () => {

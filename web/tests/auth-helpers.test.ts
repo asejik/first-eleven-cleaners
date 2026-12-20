@@ -199,6 +199,23 @@ describe('verifyApiAuth role resolution (SEC-02)', () => {
     expect((await verifyApiAuth(['driver', 'admin'])).errorResponse?.status).toBe(403);
   });
 
+  // Phase 2 (docs/phase-2/access.md): the sales manager reaches sales routes only; the owner too
+  it('keeps a sales manager to the sales routes; the owner passes them too', async () => {
+    signInAs('sales.person@example.com', 'sales_manager');
+    const ok = await verifyApiAuth(['sales_manager']);
+    expect(ok.errorResponse).toBeUndefined();
+    expect(ok.customer?.role).toBe('sales_manager');
+    for (const roles of [['admin'], ['intake_staff', 'admin'], ['driver', 'admin'], ['admin', 'rep', 'driver']] as const) {
+      expect((await verifyApiAuth([...roles])).errorResponse?.status).toBe(403);
+    }
+    signInAs('owner@example.com', 'admin');
+    expect((await verifyApiAuth(['sales_manager'])).errorResponse).toBeUndefined();
+    for (const role of ['rep', 'driver', 'intake_staff', 'customer']) {
+      signInAs('someone@example.com', role);
+      expect((await verifyApiAuth(['sales_manager'])).errorResponse?.status).toBe(403);
+    }
+  });
+
   it('allows admin on admin routes when the database role is admin', async () => {
     signInAs('owner@example.com', 'admin');
     const result = await verifyApiAuth(['admin']);

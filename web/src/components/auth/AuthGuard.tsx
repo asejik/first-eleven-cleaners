@@ -47,6 +47,8 @@ export function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
         ? { label: 'Go to Central Intake', href: ROUTES.intake }
         : userRole === 'rep'
         ? { label: 'Go to My Rep Page', href: ROUTES.rep }
+        : userRole === 'sales_manager'
+        ? { label: 'Go to the Sales Command Center', href: ROUTES.salesCommandCenter }
         : userRole === 'admin'
         ? { label: 'Go to Mission Control', href: ROUTES.missionControl }
         : { label: 'Go to Customer Portal', href: ROUTES.dashboard };

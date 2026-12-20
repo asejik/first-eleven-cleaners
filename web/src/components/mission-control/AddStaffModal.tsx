@@ -201,6 +201,7 @@ export function AddStaffModal({ isOpen, onClose }: AddStaffModalProps) {
               <option value="driver">🚐 Delivery Driver (Route & Intake)</option>
               <option value="intake_staff">⚖️ Plant Intake Specialist (Weigh-in & Tagging)</option>
               <option value="rep">🪪 Field Rep (own code, sign-ups and payout)</option>
+              <option value="sales_manager">🎯 Sales Manager (Sales Command Center only)</option>
             </select>
           </div>
 
