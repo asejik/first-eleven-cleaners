@@ -94,6 +94,8 @@ export const ProspectSchema = z
     /** The visit this prospect came from, queued just before it */
     visit_client_id: z.string().uuid().nullable().optional(),
     source: z.enum(['door', 'event', 'referral']).default('door'),
+    /** The phone's time when saved (a follow-up date is checked against that day) */
+    recorded_at: z.string().datetime({ offset: true }).optional(),
     /** Who queued it on the phone: it must be the signed-in associate */
     owner_id: z.string().max(64).optional(),
   })

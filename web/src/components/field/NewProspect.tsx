@@ -81,6 +81,7 @@ export function NewProspect({ queue, start, onDone }: { queue: FieldQueue | null
         follow_up: followDate && channel ? { date: followDate, channel } : null,
         visit_client_id: start.visitClientId,
         source: 'door',
+        recorded_at: new Date().toISOString(),
       },
       queued_at: new Date().toISOString(),
     };

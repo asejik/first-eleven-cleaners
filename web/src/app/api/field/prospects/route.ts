@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { CONSENT_VERSION, FOLLOW_UP_MAX_DAYS, ProspectSchema, followUpChannels, type ProspectInput } from '@/lib/sales-prospects';
-import { isUsableHomeKey } from '@/lib/field-visits';
+import { isUsableHomeKey, visitTime } from '@/lib/field-visits';
 import { getSalesSwitch } from '@/lib/sales-switch';
 import { homeKey } from '@/lib/home-key';
 import { toE164 } from '@/lib/phone';
@@ -17,8 +17,10 @@ import { apiError } from '@/lib/api-errors';
  * Duplicate checks, before anything is saved, by E.164 phone, lower-case email and household:
  *   - a customer: saved as stage "customer", linked to them; the associate sees only
  *     "Already a First Eleven customer", never their details;
- *   - the associate's own prospect: the new row is merged into it at once (duplicate_of and
- *     merged_at), and the consent and follow-up go on that prospect;
+ *   - the associate's own prospect, with the same phone or email and nothing that contradicts it:
+ *     the new row is merged into it at once (duplicate_of and merged_at), and the consent and
+ *     follow-up go on that prospect; the same household alone (a spouse, say) or different
+ *     details are saved as their own prospect, flagged for the manager;
  *   - another associate's prospect: saved and flagged for the manager (duplicate_of), and the
  *     associate is told nothing about it.
  * Consent: one consent_records row per channel the person can be reached on, ticked or not,
@@ -30,17 +32,19 @@ import { apiError } from '@/lib/api-errors';
 export const dynamic = 'force-dynamic';
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Saved = { id: string; owner_id: string | null; stage: string; duplicate_of: string | null; merged_at: string | null };
+type Saved = { id: string; owner_id: string | null; stage: string; duplicate_of: string | null; merged_at: string | null; created_at: string };
+const SAVED_COLUMNS = 'id, owner_id, stage, duplicate_of, merged_at, created_at';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const CUSTOMER_NOTICE = 'Already a First Eleven customer.';
 const OWN_NOTICE = 'Already in your prospects: added to them.';
+const DNC_NOTICE = 'Saved, but do not knock: this person or address is on the do-not-contact list.';
 
 /** The prospect the consent and follow-up belong to: the one this row was merged into, else itself. */
 const targetOf = (row: Saved) => (row.merged_at && row.duplicate_of ? row.duplicate_of : row.id);
 
 function noticeFor(row: Saved, extra: string | null): string {
-  const base = row.stage === 'customer' ? CUSTOMER_NOTICE : row.merged_at ? OWN_NOTICE : 'Prospect saved.';
+  const base = row.stage === 'customer' ? CUSTOMER_NOTICE : row.merged_at ? OWN_NOTICE : row.stage === 'do_not_contact' ? DNC_NOTICE : 'Prospect saved.';
   return extra ? `${base} ${extra}` : base;
 }
 
@@ -54,20 +58,32 @@ async function findCustomer(supabase: Admin, phone: string | null, email: string
   return byPhone.data?.[0]?.id ?? byEmail.data?.[0]?.id ?? null;
 }
 
-/** Existing prospects (not merged away) with the same phone, email or household; the associate's own first. */
+type Found = { id: string; owner_id: string | null; phone: string | null; email: string | null; created_at: string };
+
+/**
+ * Existing prospects (not merged away) with the same phone, email or household. `merge`: the
+ * associate's own prospect with the same phone or email and no other phone or email of its own,
+ * so the consent ticked now is about the details it holds. `flag`: any other match (the
+ * associate's own by household or with different details, or another associate's), for the manager.
+ */
 async function findProspect(supabase: Admin, me: string, phone: string | null, email: string | null, key: string | null) {
+  const cols = 'id, owner_id, phone, email, created_at';
   const lookups = [
-    phone ? supabase.from('prospects').select('id, owner_id, created_at').is('merged_at', null).eq('phone', phone).limit(20) : null,
-    email ? supabase.from('prospects').select('id, owner_id, created_at').is('merged_at', null).eq('email', email).limit(20) : null,
-    key ? supabase.from('prospects').select('id, owner_id, created_at').is('merged_at', null).eq('home_key', key).limit(20) : null,
+    phone ? supabase.from('prospects').select(cols).is('merged_at', null).eq('phone', phone).limit(20) : null,
+    email ? supabase.from('prospects').select(cols).is('merged_at', null).eq('email', email).limit(20) : null,
+    key ? supabase.from('prospects').select(cols).is('merged_at', null).eq('home_key', key).limit(20) : null,
   ].filter((q): q is NonNullable<typeof q> => q !== null);
-  const found: { id: string; owner_id: string | null; created_at: string }[] = [];
+  const found: Found[] = [];
   for (const res of await Promise.all(lookups)) {
     if (res.error) throw res.error;
-    found.push(...(res.data || []));
+    for (const p of res.data || []) if (!found.some((f) => f.id === p.id)) found.push(p);
   }
   found.sort((a, b) => a.created_at.localeCompare(b.created_at));
-  return { own: found.find((p) => p.owner_id === me) ?? null, other: found.find((p) => p.owner_id !== me) ?? null };
+  const sameContact = (p: Found) => (phone !== null && p.phone === phone) || (email !== null && p.email === email);
+  const noConflict = (p: Found) => !(phone && p.phone && p.phone !== phone) && !(email && p.email && p.email !== email);
+  const merge = found.find((p) => p.owner_id === me && sameContact(p) && noConflict(p)) ?? null;
+  const flag = merge ? null : (found.find((p) => p.owner_id === me) ?? found[0] ?? null);
+  return { merge, flag };
 }
 
 async function suppressed(supabase: Admin, phone: string | null, email: string | null, key: string | null): Promise<boolean> {
@@ -92,6 +108,50 @@ async function hasConsent(supabase: Admin, prospectId: string, channel: 'phone' 
 }
 
 /**
+ * The consent records for one save: one per channel the person can be reached on, ticked or not.
+ * Added to the associate's own prospect, only the ticks: an unticked box on a second visit doesn't
+ * withdraw consent given before (withdrawing is its own, explicit step).
+ */
+function consentRows(row: Saved, input: ProspectInput, phone: string | null, me: string) {
+  const merged = Boolean(row.merged_at);
+  return [phone ? { channel: 'phone' as const, granted: input.consent.phone } : null, input.email ? { channel: 'email' as const, granted: input.consent.email } : null]
+    .filter((c): c is { channel: 'phone' | 'email'; granted: boolean } => c !== null)
+    .filter((c) => !merged || c.granted)
+    .map((c) => ({ prospect_id: targetOf(row), channel: c.channel, granted: c.granted, purpose: 'marketing', wording_version: CONSENT_VERSION, method: 'in_person', captured_by: me }));
+}
+
+/**
+ * A re-send of a saved prospect whose consent never got written (the save stopped half way):
+ * written now. Found by the associate and the time: consent rows on that prospect, by them, since
+ * this row was saved.
+ */
+async function ensureConsent(supabase: Admin, row: Saved, input: ProspectInput, phone: string | null, me: string) {
+  const rows = consentRows(row, input, phone, me);
+  if (!rows.length) return;
+  const { data, error } = await supabase.from('consent_records').select('id').eq('prospect_id', targetOf(row)).eq('captured_by', me).gte('created_at', row.created_at).limit(1);
+  if (error) throw error;
+  if (data && data.length) return;
+  const { error: insertErr } = await supabase.from('consent_records').insert(rows);
+  if (insertErr) throw insertErr;
+}
+
+/** Merged into the associate's own prospect: what it didn't have yet is filled in (safe to repeat). */
+async function fillMerged(supabase: Admin, row: Saved, input: ProspectInput, phone: string | null, key: string | null) {
+  if (!row.merged_at || !row.duplicate_of) return;
+  const { data: existing, error } = await supabase.from('prospects').select('phone, email, street, interest').eq('id', row.duplicate_of).maybeSingle();
+  if (error) throw error;
+  if (!existing) return;
+  const fill: Record<string, string | null> = {};
+  if (!existing.phone && phone) fill.phone = phone;
+  if (!existing.email && input.email) fill.email = input.email;
+  if (!existing.street && input.street && key) Object.assign(fill, { street: input.street, unit: input.unit ?? null, zip: input.zip, home_key: key });
+  if (!existing.interest && input.interest) fill.interest = input.interest;
+  if (!Object.keys(fill).length) return;
+  const { error: fillErr } = await supabase.from('prospects').update({ ...fill, updated_at: new Date().toISOString() }).eq('id', row.duplicate_of);
+  if (fillErr) throw fillErr;
+}
+
+/**
  * The follow-up and the link to the visit. Both are safe to repeat, so a re-send of a saved
  * prospect finishes them if the first try stopped half way. Returns a note when a follow-up
  * was asked for but not set.
@@ -112,7 +172,8 @@ async function finish(supabase: Admin, row: Saved, input: ProspectInput, me: str
   if (!prospect) return null;
   // An existing customer is followed up as a customer, not by the field team
   if (prospect.stage === 'customer') return null;
-  const today = texasDate();
+  // Against the day it was saved on the phone, so a follow-up queued offline still counts
+  const today = texasDate(visitTime(input.recorded_at));
   if (wanted.date < today || wanted.date > addDaysToDate(today, FOLLOW_UP_MAX_DAYS)) {
     note = `No follow-up set: choose a day in the next ${FOLLOW_UP_MAX_DAYS} days.`;
   } else if (prospect.stage === 'do_not_contact' || (await suppressed(supabase, prospect.phone, prospect.email, prospect.home_key))) {
@@ -126,19 +187,23 @@ async function finish(supabase: Admin, row: Saved, input: ProspectInput, me: str
   const dueAt = new Date(Date.parse(texasDayStartUtc(wanted.date)) + 9 * 3_600_000).toISOString();
   const { error } = await supabase.from('follow_ups').insert({ client_id: input.client_id, prospect_id: target, owner_id: me, due_at: dueAt, channel: wanted.channel, status: 'open' });
   if (error && error.code !== '23505') throw error;
-  if (!error && (prospect.stage === 'new' || prospect.stage === 'contacted')) {
+  // Also on a re-send (23505: this client_id's follow-up is there), in case the stage didn't move
+  if (prospect.stage === 'new' || prospect.stage === 'contacted') {
     const { error: stageErr } = await supabase.from('prospects').update({ stage: 'follow_up', updated_at: new Date().toISOString() }).eq('id', target);
     if (stageErr) throw stageErr;
   }
   return null;
 }
 
-async function alreadySaved(supabase: Admin, input: ProspectInput, me: string) {
-  const { data, error } = await supabase.from('prospects').select('id, owner_id, stage, duplicate_of, merged_at').eq('client_id', input.client_id).maybeSingle();
+async function alreadySaved(supabase: Admin, input: ProspectInput, me: string, phone: string | null, key: string | null) {
+  const { data, error } = await supabase.from('prospects').select(SAVED_COLUMNS).eq('client_id', input.client_id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
   // Another associate's client_id: refused, without saying whose it is
   if (data.owner_id !== me) return NextResponse.json({ error: 'This prospect couldn’t be saved.' }, { status: 409 });
+  // Whatever the first try didn't finish
+  await ensureConsent(supabase, data, input, phone, me);
+  await fillMerged(supabase, data, input, phone, key);
   const note = await finish(supabase, data, input, me);
   return NextResponse.json({ saved: true, already: true, notice: noticeFor(data, note) });
 }
@@ -164,7 +229,7 @@ export async function POST(request: Request) {
     const me = guard.caller.id;
     // Queued under another login on this phone: it waits there for its own associate
     if (input.owner_id && input.owner_id !== me) return NextResponse.json({ error: 'Signed in as someone else.' }, { status: 401 });
-    const repeat = await alreadySaved(supabase, input, me);
+    const repeat = await alreadySaved(supabase, input, me, phone, key);
     if (repeat) return repeat;
 
     const today = texasDate();
@@ -180,9 +245,10 @@ export async function POST(request: Request) {
     const repCode = (plans || []).find((p) => p.rep_code)?.rep_code ?? myCodes?.[0]?.code ?? null;
     const now = new Date().toISOString();
 
-    // The associate's own prospect: merged into it at once. Otherwise a customer, the
-    // do-not-contact list, or a new prospect (flagged when another associate has them).
-    const ownMatch = !customerId ? match.own : null;
+    // The associate's own prospect (same phone or email, nothing contradicting): merged into it at
+    // once. Otherwise a customer, the do-not-contact list, or a new prospect, flagged when it
+    // matches one already there.
+    const ownMatch = !customerId ? match.merge : null;
     const stage = customerId ? 'customer' : isSuppressed ? 'do_not_contact' : 'new';
     const { data: row, error } = await supabase
       .from('prospects')
@@ -203,47 +269,21 @@ export async function POST(request: Request) {
         owner_id: me,
         rep_code: repCode,
         customer_id: customerId,
-        duplicate_of: ownMatch?.id ?? (customerId ? null : match.other?.id ?? null),
+        duplicate_of: ownMatch?.id ?? (customerId ? null : match.flag?.id ?? null),
         merged_at: ownMatch ? now : null,
         is_test: settings.mode === 'field_test',
       })
-      .select('id, owner_id, stage, duplicate_of, merged_at')
+      .select(SAVED_COLUMNS)
       .single();
     if (error) {
       // Two copies arrived at once: the other one was saved
-      if (error.code === '23505') return (await alreadySaved(supabase, input, me)) ?? NextResponse.json({ saved: true, already: true, notice: 'Prospect saved.' });
+      if (error.code === '23505') return (await alreadySaved(supabase, input, me, phone, key)) ?? NextResponse.json({ saved: true, already: true, notice: 'Prospect saved.' });
       throw error;
     }
 
-    // Merged into the associate's own prospect: what it didn't have yet is filled in from this one
-    if (ownMatch) {
-      const { data: existing, error: readErr } = await supabase.from('prospects').select('phone, email, street, unit, zip, home_key, interest').eq('id', ownMatch.id).maybeSingle();
-      if (readErr) throw readErr;
-      if (existing) {
-        const fill: Record<string, string | null> = {};
-        if (!existing.phone && phone) fill.phone = phone;
-        if (!existing.email && input.email) fill.email = input.email;
-        if (!existing.street && input.street && key) Object.assign(fill, { street: input.street, unit: input.unit ?? null, zip: input.zip, home_key: key });
-        if (!existing.interest && input.interest) fill.interest = input.interest;
-        if (Object.keys(fill).length) {
-          const { error: fillErr } = await supabase.from('prospects').update({ ...fill, updated_at: now }).eq('id', ownMatch.id);
-          if (fillErr) throw fillErr;
-        }
-      }
-    }
-
-    // Consent, one row per channel they can be reached on, in one insert (all or nothing). If it
-    // fails, the prospect is removed again so the phone's re-send starts clean.
-    const target = targetOf(row);
-    const consent = [
-      phone ? { channel: 'phone', granted: input.consent.phone } : null,
-      input.email ? { channel: 'email', granted: input.consent.email } : null,
-    ]
-      .filter((c): c is { channel: 'phone' | 'email'; granted: boolean } => c !== null)
-      // Added to their own prospect: only new ticks are recorded. An unticked box on a second
-      // visit doesn't withdraw consent given before; withdrawing is its own, explicit step.
-      .filter((c) => !ownMatch || c.granted)
-      .map((c) => ({ prospect_id: target, channel: c.channel, granted: c.granted, purpose: 'marketing', wording_version: CONSENT_VERSION, method: 'in_person', captured_by: me }));
+    // Consent straight after, in one insert (all or nothing). If it fails, the prospect is removed
+    // so the phone's re-send starts clean; if even that fails, the re-send writes the consent.
+    const consent = consentRows(row, input, phone, me);
     if (consent.length) {
       const { error: consentErr } = await supabase.from('consent_records').insert(consent);
       if (consentErr) {
@@ -251,6 +291,7 @@ export async function POST(request: Request) {
         throw consentErr;
       }
     }
+    await fillMerged(supabase, row, input, phone, key);
 
     const note = await finish(supabase, row, input, me);
     return NextResponse.json({ saved: true, id: row.merged_at ? undefined : row.id, notice: noticeFor(row, note) });

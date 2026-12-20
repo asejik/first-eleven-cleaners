@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // A small in-memory stand-in for the Supabase query builder, for the Phase 2 sales tests.
 // It supports the calls the sales routes make: select / insert / update / delete / upsert with
-// eq, neq, in, gte, gt, lte, lt, ilike, is, not('x','is',null), order, limit, maybeSingle and single.
+// eq, neq, in, gte, gt, lte, lt, ilike, or (ilike clauses), is, not('x','is',null), order, limit, maybeSingle and single.
 // Unique columns (per table) refuse a second row with code 23505, like Postgres.
 // ---------------------------------------------------------------------------
 type Row = Record<string, unknown>;
@@ -96,6 +96,18 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     }
     const rx = new RegExp(`^${re}$`, 'i');
     this.filters.push((r) => typeof r[col] === 'string' && rx.test(r[col] as string));
+    return this;
+  }
+  /** PostgREST or(): only `col.ilike."pattern"` clauses, as the prospect search sends them. */
+  or(expr: string) {
+    const parts = expr.split(',').map((c) => {
+      const m = /^(\w+)\.ilike\."?(.*?)"?$/.exec(c);
+      if (!m) throw new Error(`fake-db or(): unsupported clause ${c}`);
+      const probe = new Builder(this.db, this.table);
+      probe.ilike(m[1], m[2]);
+      return (r: Row) => probe.filters.every((fn) => fn(r));
+    });
+    this.filters.push((r) => parts.some((fn) => fn(r)));
     return this;
   }
   is(col: string, v: null) {

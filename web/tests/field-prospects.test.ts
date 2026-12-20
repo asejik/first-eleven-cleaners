@@ -249,3 +249,68 @@ describe('The team list in the Sales Command Center', () => {
     expect((await (await getList('?stage=follow_up')).json()).prospects).toHaveLength(1);
   });
 });
+
+describe('Review fixes: the right person, nothing lost half way', () => {
+  it('the same household alone (a spouse) is never merged: their own prospect, with their own consent, flagged', async () => {
+    await post(prospect({ full_name: 'Jane Doe', phone: '2145550111', email: null, consent: { phone: true, email: false } }));
+    const res = await post(prospect({ client_id: uuid(2), full_name: 'John Doe', phone: '2145550222', email: null, consent: { phone: true, email: false } }));
+    expect((await res.json()).notice).toBe('Prospect saved.');
+    const [jane, john] = rowsOf('prospects');
+    expect(john).toMatchObject({ full_name: 'John Doe', phone: '+12145550222', merged_at: null, duplicate_of: jane.id });
+    expect(jane.phone).toBe('+12145550111');
+    expect(rowsOf('consent_records').map((c) => `${c.prospect_id === john.id ? 'john' : 'jane'}:${c.channel}:${c.granted}`)).toEqual(['jane:phone:true', 'john:phone:true']);
+  });
+
+  it('the same phone but a different email: not merged, so the email tick is never filed against an address they didn’t give', async () => {
+    await post(prospect({ email: 'first@example.com' }));
+    await post(prospect({ client_id: uuid(2), email: 'second@example.com', consent: { phone: false, email: true } }));
+    const [first, second] = rowsOf('prospects');
+    expect(second).toMatchObject({ merged_at: null, duplicate_of: first.id, email: 'second@example.com' });
+    expect(rowsOf('consent_records').filter((c) => c.prospect_id === first.id && c.channel === 'email').map((c) => c.granted)).toEqual([true]);
+  });
+
+  it('on the do-not-contact list: the associate is told not to knock', async () => {
+    db.tables.contact_suppressions.push({ kind: 'address', value: 'x', reason: 'do_not_knock', source: 'field_visit' });
+    const { homeKey } = await import('@/lib/home-key');
+    db.tables.contact_suppressions[0].value = homeKey({ street: '1234 Elm St', unit: null, zip: '75093' });
+    const body = await (await post(prospect())).json();
+    expect(body.notice).toBe('Saved, but do not knock: this person or address is on the do-not-contact list.');
+  });
+
+  it('a save that stopped after the prospect but before its consent: the re-send writes the consent, once', async () => {
+    const body = prospect();
+    await post(body);
+    // As if the consent insert had failed and the clean-up had failed too
+    db.tables.consent_records = [];
+    await post(body);
+    await post(body);
+    expect(rowsOf('prospects')).toHaveLength(1);
+    expect(rowsOf('consent_records').map((c) => c.channel)).toEqual(['phone', 'email']);
+  });
+
+  it('a follow-up queued offline is checked against the day it was saved on the phone', async () => {
+    const yesterday = addDaysToDate(date, -1);
+    const savedYesterday = new Date(Date.parse(texasDayStartUtc(yesterday)) + 15 * 3_600_000).toISOString();
+    const res = await post(prospect({ recorded_at: savedYesterday, follow_up: { date: yesterday, channel: 'phone' } }));
+    expect((await res.json()).notice).toBe('Prospect saved.');
+    expect(rowsOf('follow_ups')).toHaveLength(1);
+  });
+
+  it('a re-send moves the stage on even when the follow-up was already saved', async () => {
+    const body = prospect({ follow_up: { date: addDaysToDate(date, 2), channel: 'phone' } });
+    await post(body);
+    rowsOf('prospects')[0].stage = 'new'; // as if the stage update had failed
+    await post(body);
+    expect(rowsOf('follow_ups')).toHaveLength(1);
+    expect(rowsOf('prospects')[0].stage).toBe('follow_up');
+  });
+
+  it('the team list searches in the database and ignores anything that could change the filter', async () => {
+    await post(prospect());
+    who.role = 'sales_manager';
+    who.id = MANAGER;
+    expect((await (await getList('?q=lopez')).json()).prospects).toHaveLength(1);
+    expect((await (await getList('?q=' + encodeURIComponent('elm st'))).json()).prospects).toHaveLength(1);
+    expect((await getList('?q=' + encodeURIComponent('x),stage.eq.new,(full_name'))).status).toBe(200);
+  });
+});
