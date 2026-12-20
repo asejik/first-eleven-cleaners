@@ -350,6 +350,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     // 1. Immediately clear local auth state and storage in 0ms
     updateCustomerState(null);
+    // Nothing from a field associate stays on the phone (Phase 2 weak-signal queue, AT-11)
+    void import('@/lib/field-queue-browser').then((m) => m.wipeFieldQueues()).catch(() => {});
 
     // 2. Perform remote Supabase signOut asynchronously without blocking UI navigation
     if (isSupabaseConfigured) {

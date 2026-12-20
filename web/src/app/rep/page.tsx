@@ -1,7 +1,14 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGuard } from '@/components/auth/AuthGuard';
+import { FieldToday, type TodayData } from '@/components/field/FieldToday';
+import { RecordVisit } from '@/components/field/RecordVisit';
+import { QueueStatus } from '@/components/field/QueueStatus';
+import fieldStyles from '@/components/field/field.module.css';
+import { useAuth } from '@/hooks/useAuth';
+import { useFieldQueue } from '@/hooks/useFieldQueue';
 import { Loader } from '@/components/ui';
 import { formatDeliveryDate } from '@/lib/order-progress';
 import { texasDate } from '@/lib/texas-time';
@@ -125,13 +132,79 @@ function RepDashboard() {
   );
 }
 
+/**
+ * The field app (Phase 2, docs/phase-2/screens.md): Today and Record a visit, plus the earnings
+ * page that was here before. The field tabs show only when the sales switch is open to this
+ * associate (/api/field/today answers); a driver with a card code, or anyone while the switch
+ * is closed, sees the earnings page alone, as before.
+ */
+const TABS = [
+  { id: 'today', label: 'Today' },
+  { id: 'visit', label: 'Record a visit' },
+  { id: 'earnings', label: 'My earnings' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+
+function FieldApp() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<Tab>('today');
+  const today = useQuery<TodayData | null>({
+    queryKey: ['field', 'today'],
+    queryFn: async () => {
+      const res = await fetch('/api/field/today', { cache: 'no-store' });
+      // Not a field associate, or the switch is closed to them: the earnings page alone
+      if (res.status === 403 || res.status === 404) return null;
+      if (!res.ok) throw new Error('Could not load your day. Check your signal and try again.');
+      return res.json();
+    },
+    retry: 1,
+  });
+  const fieldOn = Boolean(today.data);
+  const { queue, state } = useFieldQueue(fieldOn ? user?.id : null);
+  const waiting = state.items.length;
+
+  // When something finishes sending, the day's progress catches up
+  useEffect(() => {
+    if (fieldOn) void queryClient.invalidateQueries({ queryKey: ['field', 'today'] });
+  }, [waiting, fieldOn, queryClient]);
+
+  if (today.isLoading) return <Loader text="Loading your day..." />;
+  if (!fieldOn) {
+    if (today.error) return <p className={styles.muted} role="alert">{(today.error as Error).message}</p>;
+    return <RepDashboard />;
+  }
+  return (
+    <>
+      <div className={fieldStyles.tabs} role="tablist" aria-label="Field app">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`${fieldStyles.tab} ${tab === t.id ? fieldStyles.tabActive : ''}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <QueueStatus queue={queue} state={state} />
+      {tab === 'today' && today.data && <FieldToday data={today.data} waiting={waiting} onRecord={() => setTab('visit')} />}
+      {tab === 'visit' && <RecordVisit queue={queue} />}
+      {tab === 'earnings' && <RepDashboard />}
+    </>
+  );
+}
+
 export default function RepPage() {
   return (
     <AuthGuard allowedRoles={['admin', 'rep', 'driver']}>
       <div className={styles.page}>
         <div className={styles.container}>
           <h1 className={styles.title}>My Rep Page</h1>
-          <RepDashboard />
+          <FieldApp />
         </div>
       </div>
     </AuthGuard>

@@ -22,7 +22,12 @@ export function Header() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const isMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // A field associate with visits still waiting to send is asked first (Phase 2, AT-11)
+    if (role === 'rep' || role === 'sales_manager' || role === 'admin') {
+      const { readyToSignOut } = await import('@/lib/field-queue-browser');
+      if (!(await readyToSignOut())) return;
+    }
     logout();
     setIsMobileOpen(false);
     router.push(ROUTES.login);
