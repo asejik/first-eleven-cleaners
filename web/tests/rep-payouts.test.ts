@@ -31,9 +31,12 @@ function table(name: string) {
     return hit.slice(offset, offset + Math.min(limit, 1000));
   };
   const unique: Record<string, string[]> = { referral_codes: ['customer_id', 'code'], customer_credits: [] };
+  const uniquePairs: Record<string, string[]> = { rep_write_offs: ['rep_code', 'week'] };
   const run = (): { data: unknown; error: unknown; count?: number } => {
     if (op === 'insert') {
       for (const key of unique[name] || []) if (rows().some((r) => r[key] === values[key])) return { data: null, error: { code: '23505' } };
+      const pair = uniquePairs[name];
+      if (pair && rows().some((r) => pair.every((k) => r[k] === values[k]))) return { data: null, error: { code: '23505' } };
       if (name === 'customer_credits' && values.reason === 'referral_reward' && rows().some((r) => r.reason === 'referral_reward' && r.referral_id === values.referral_id)) {
         return { data: null, error: { code: '23505' } };
       }
@@ -70,6 +73,7 @@ function table(name: string) {
     not: () => b,
     gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), b),
     lt: (c: string, v: string) => (filters.push((r) => String(r[c]) < v), b),
+    lte: (c: string, v: string) => (filters.push((r) => String(r[c]) <= v), b),
     order: (c: string) => ((sortBy = c), b),
     limit: (n: number) => ((limit = n), b),
     range: (a: number, z: number) => ((offset = a), (limit = z - a + 1), b),
@@ -119,6 +123,7 @@ import {
   buildPayoutReport,
   payoutReportCsv,
   chargebackOwed,
+  writeOffChargebacks,
   type Conversion,
 } from '@/lib/rep-payouts';
 
@@ -246,8 +251,8 @@ describe('The weekly report', () => {
       expect.objectContaining({ code: '1D-W1-JM', kind: 'field', signups: 2, verified: 2, startingXi: [3, 4], amount: 70 }),
     ]);
     const csv = payoutReportCsv(report);
-    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Chargebacks lost ($),Earned ($),Chargeback adjustment ($),Still to recover ($),Payout ($)');
-    expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,0,0.00,70.00,0.00,0.00,70.00');
+    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Chargebacks lost ($),Earned ($),Chargeback adjustment ($),Written off ($),Still to recover ($),Payout ($),Same person as');
+    expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,0,0.00,70.00,0.00,0.00,0.00,70.00,');
     expect(csv).toContain(',Total,80.00');
   });
 });
@@ -379,9 +384,9 @@ describe('Chargeback carry-over (client 2026-12-19)', () => {
     expect(report.total).toBe(0);
     const csv = payoutReportCsv(report);
     // Driver: $5 lost, $5 earned, $5 adjustment, nothing left, $0 paid
-    expect(csv).toContain('2026-10-05 to 2026-10-11,1D-W1-DR,Dana Driver,Driver,0,0,0,1,1,5.00,5.00,5.00,0.00,0.00');
+    expect(csv).toContain('2026-10-05 to 2026-10-11,1D-W1-DR,Dana Driver,Driver,0,0,0,1,1,5.00,5.00,5.00,0.00,0.00,0.00,');
     // Field rep: $10 lost, nothing earned, $10 still to recover
-    expect(csv).toContain('2026-10-05 to 2026-10-11,1D-W1-JM,Jamie M,Field rep,0,0,0,0,1,10.00,0.00,0.00,10.00,0.00');
+    expect(csv).toContain('2026-10-05 to 2026-10-11,1D-W1-JM,Jamie M,Field rep,0,0,0,0,1,10.00,0.00,0.00,0.00,10.00,0.00,');
   });
 
   it('a chargeback lost in the same week still just drops off; nothing carries over', async () => {
@@ -438,4 +443,95 @@ describe('Chargeback carry-over: a rep who has left, and long histories', () => 
     const row = (await buildPayoutReport(supabase, '2026-10-05')).rows[0];
     expect(row).toMatchObject({ chargebacks: 1200, deduction: 6000, owedAfter: 6000, amount: 0 });
   });
+});
+
+describe('Chargebacks follow the person, and the owner can write them off (client 2026-12-20)', () => {
+  // "Yes, add the 'Written off' button. Keep the write-off in the history and the CSV so my
+  // records still show it." "Yes, either code. It follows the person, not the code."
+  const conv = (id: string, captured: string, over: Record<string, unknown> = {}) => ({
+    id, customer_id: `cust-${id}`, order_id: `o-${id}`, rep_code: '1D-W1-JM', rep_kind: 'driver', territory_id: '1D',
+    captured_at: captured, refunded_at: null, charged_back_at: null, ...over,
+  });
+  const jamie = (active: { field?: boolean; card?: boolean } = {}) => [
+    { code: '1D-W1-JM', territory_id: '1D', rep_name: 'Jamie M', kind: 'driver', active: active.field ?? true, login_customer_id: 'login-jamie' },
+    { code: '1D-W1-JC', territory_id: '1D', rep_name: 'Jamie M (card)', kind: 'driver', active: active.card ?? true, login_customer_id: 'login-jamie' },
+    { code: '1D-W1-DR', territory_id: '1D', rep_name: 'Dana Driver', kind: 'driver', active: true },
+  ];
+  const row = async (w: string, code: string) => (await buildPayoutReport(supabase, w)).rows.find((r) => r.code === code);
+  beforeEach(() => {
+    db.customers = [];
+    alertSpy.mockReset();
+  });
+
+  it("a chargeback on one code comes off the same person's other code, never anyone else's", async () => {
+    db.reps = jamie();
+    db.rep_conversions = [
+      // Two $5 orders on JM in the week of Sep 28, both lost the week of Oct 5
+      conv('a', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' }),
+      conv('b', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' }),
+      // Week of Oct 5: JM earns $5, JC (same person) $10, Dana $5
+      conv('c', '2026-10-08T15:00:00.000Z'),
+      conv('d', '2026-10-08T15:00:00.000Z', { rep_code: '1D-W1-JC' }),
+      conv('e', '2026-10-08T15:00:00.000Z', { rep_code: '1D-W1-JC' }),
+      conv('f', '2026-10-08T15:00:00.000Z', { rep_code: '1D-W1-DR' }),
+    ];
+    // $10 lost on JM: $5 from JM's own commission, the other $5 from JC
+    expect(await row('2026-10-05', '1D-W1-JM')).toMatchObject({ earned: 5, deduction: 10, adjustment: 5, forOtherCodes: 0, owedAfter: 0, amount: 0, otherCodes: ['1D-W1-JC'] });
+    expect(await row('2026-10-05', '1D-W1-JC')).toMatchObject({ earned: 10, adjustment: 5, forOtherCodes: 5, owedAfter: 0, amount: 5, otherCodes: ['1D-W1-JM'] });
+    // Dana is someone else: untouched
+    expect(await row('2026-10-05', '1D-W1-DR')).toMatchObject({ earned: 5, adjustment: 0, amount: 5, otherCodes: [] });
+  });
+
+  it('switching one code off keeps recovering it from the other code, with no alert', async () => {
+    db.reps = jamie({ field: false });
+    db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z'), conv('g', '2026-10-22T15:00:00.000Z', { rep_code: '1D-W1-JC' })];
+    await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-14T15:00:00Z'));
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(await row('2026-10-12', '1D-W1-JM')).toMatchObject({ owedAfter: 5, personActive: true });
+    expect(await row('2026-10-19', '1D-W1-JC')).toMatchObject({ earned: 5, adjustment: 5, forOtherCodes: 5, amount: 0 });
+    expect(await row('2026-10-19', '1D-W1-JM')).toMatchObject({ owedAfter: 0 });
+  });
+
+  it('once every code of the person is off, a lost chargeback is flagged with what the person owes', async () => {
+    db.reps = jamie({ field: false, card: false });
+    db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z')];
+    await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-14T15:00:00Z'));
+    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining('$5.00'), { alert: true });
+  });
+
+  it('"Written off" only once the person has left; it clears what is owed and stays in the history and the CSV', async () => {
+    db.reps = jamie({ field: false });
+    db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' })];
+    const now = new Date('2026-10-21T15:00:00Z');
+    // The card code is still active: its next commissions recover it
+    expect(await writeOffChargebacks(supabase, '1D-W1-JM', '2026-10-05', 'owner', null, now)).toEqual({ ok: false, reason: 'still_active' });
+    db.reps = jamie({ field: false, card: false });
+    expect(await writeOffChargebacks(supabase, '1D-W1-JM', '2026-10-26', 'owner', null, now)).toEqual({ ok: false, reason: 'future' });
+    // Dana is active, and the card code owes nothing of its own
+    expect(await writeOffChargebacks(supabase, '1D-W1-DR', '2026-10-05', 'owner', null, now)).toEqual({ ok: false, reason: 'still_active' });
+    expect(await writeOffChargebacks(supabase, '1D-W1-JC', '2026-10-05', 'owner', null, now)).toEqual({ ok: false, reason: 'nothing_owed' });
+    expect(await writeOffChargebacks(supabase, '1D-W1-JM', '2026-10-05', 'owner', 'Left in October', now)).toEqual({ ok: true, amount: 5 });
+    expect(db.rep_write_offs).toEqual([expect.objectContaining({ rep_code: '1D-W1-JM', week: '2026-10-05', amount: 5, note: 'Left in October', written_off_by: 'owner' })]);
+    // Twice: refused
+    expect(await writeOffChargebacks(supabase, '1D-W1-JM', '2026-10-05', 'owner', null, now)).toEqual({ ok: false, reason: 'nothing_owed' });
+    // The week it was written off still shows it, and the CSV has its own column
+    const report = await buildPayoutReport(supabase, '2026-10-05');
+    expect(report.rows.find((r) => r.code === '1D-W1-JM')).toMatchObject({ deduction: 5, writtenOff: 5, owedAfter: 0, amount: 0 });
+    const csv = payoutReportCsv(report);
+    expect(csv.split('\n')[0]).toContain('Chargeback adjustment ($),Written off ($),Still to recover ($),Payout ($),Same person as');
+    expect(csv).toContain('1D-W1-JM,Jamie M,Driver,0,0,0,0,1,5.00,0.00,0.00,5.00,0.00,0.00,1D-W1-JC');
+    // Later weeks: nothing left to recover, so it no longer shows
+    expect(await row('2026-10-19', '1D-W1-JM')).toBeUndefined();
+    expect(await chargebackOwed(supabase, '1D-W1-JC', now)).toBe(0);
+  });
+
+  it('a second write-off for the same code and week is refused by the database', async () => {
+    db.reps = jamie({ field: false, card: false });
+    db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z', { charged_back_at: '2026-10-07T15:00:00.000Z' })];
+    // A part of it was already written off for that week (another tab): still something owed, but refused
+    db.rep_write_offs = [{ id: 'w1', rep_code: '1D-W1-JM', week: '2026-10-05', amount: 1 }];
+    expect(await row('2026-10-05', '1D-W1-JM')).toMatchObject({ writtenOff: 1, owedAfter: 4 });
+    expect(await writeOffChargebacks(supabase, '1D-W1-JM', '2026-10-05', 'owner', null, new Date('2026-10-21T15:00:00Z'))).toEqual({ ok: false, reason: 'already' });
+    expect(db.rep_write_offs).toHaveLength(1);
+});
 });

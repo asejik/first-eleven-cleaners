@@ -1226,6 +1226,22 @@ ALTER TABLE rep_conversions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON rep_conversions FROM anon, authenticated;
 GRANT ALL ON rep_conversions TO service_role;
 
+-- Chargebacks written off (20261220_rep_write_offs, client 2026-12-20): what a rep who has left
+-- still owed at the end of a payout week. Never edited; kept in the history and the CSV.
+CREATE TABLE IF NOT EXISTS rep_write_offs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  rep_code VARCHAR(20) NOT NULL REFERENCES reps(code) ON UPDATE CASCADE,
+  week DATE NOT NULL,
+  amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+  note TEXT,
+  written_off_by UUID REFERENCES customers(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT rep_write_offs_one_per_week UNIQUE (rep_code, week)
+);
+ALTER TABLE rep_write_offs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON rep_write_offs FROM anon, authenticated;
+GRANT ALL ON rep_write_offs TO service_role;
+
 -- A/B message tests (20261016_message_tests): each tested message sent, its version, the tap
 -- (through /m/<id>) and the booking within 7 days. The texts are in app_settings 'message_tests'.
 CREATE TABLE IF NOT EXISTS message_sends (

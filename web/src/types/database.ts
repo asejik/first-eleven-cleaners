@@ -1554,6 +1554,36 @@ export type Database = {
         };
         Relationships: [];
       };
+      rep_write_offs: {
+        Row: {
+          id: string;
+          rep_code: string;
+          week: string;
+          amount: number;
+          note: string | null;
+          written_off_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          rep_code: string;
+          week: string;
+          amount: number;
+          note?: string | null;
+          written_off_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          rep_code?: string;
+          week?: string;
+          amount?: number;
+          note?: string | null;
+          written_off_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       waitlist: {
         Row: {
           id: string;
