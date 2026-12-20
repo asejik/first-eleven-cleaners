@@ -33,6 +33,7 @@ const REP = '11111111-1111-4111-8111-111111111111';
 const REP2 = '22222222-2222-4222-8222-222222222222';
 const DRIVER = '33333333-3333-4333-8333-333333333333';
 const AREA = '44444444-4444-4444-8444-444444444444';
+const AREA2 = '55555555-5555-4555-8555-555555555555';
 const today = texasDate();
 const tomorrow = addDaysToDate(today, 1);
 
@@ -77,11 +78,14 @@ beforeEach(() => {
         { zip: '75024', territory_id: 'P1' },
         { zip: '75034', territory_id: 'F1' },
       ],
-      neighbourhoods: [{ id: AREA, territory_id: 'P1', name: 'Willow Bend', zips: ['75093'], notes: null, active: true }],
+      neighbourhoods: [
+        { id: AREA, territory_id: 'P1', name: 'Willow Bend', zips: ['75093'], notes: null, active: true },
+        { id: AREA2, territory_id: 'P1', name: 'Legacy', zips: ['75024'], notes: null, active: true },
+      ],
       sales_assignments: [],
       sales_visits: [],
     },
-    { neighbourhoods: [['territory_id', 'name']] }
+    { neighbourhoods: [['territory_id', 'name']], sales_assignments: [['associate_id', 'assignment_date', 'neighbourhood_id']] }
   );
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -97,15 +101,16 @@ describe('Plan rules', () => {
     expect(out).toEqual([{ ...base, associate_id: 'a', assignment_date: '2027-01-05' }]);
   });
 
-  it('last knocked is the latest day with a visit, per area or whole territory', () => {
-    const k = lastKnocked(
+  it('last knocked is the latest day with a visit, per area or whole territory', async () => {
+    const visited = new Set(['1', '2', '4']);
+    const k = await lastKnocked(
       [
         { id: '1', assignment_date: '2027-01-02', territory_id: 'P1', neighbourhood_id: 'n1' },
         { id: '2', assignment_date: '2027-01-04', territory_id: 'P1', neighbourhood_id: 'n1' },
         { id: '3', assignment_date: '2027-01-06', territory_id: 'P1', neighbourhood_id: 'n1' },
         { id: '4', assignment_date: '2027-01-03', territory_id: 'F1', neighbourhood_id: null },
       ],
-      new Set(['1', '2', '4'])
+      async (id) => visited.has(id)
     );
     expect(k).toEqual({ neighbourhoods: { n1: '2027-01-04' }, territories: { F1: '2027-01-03' } });
   });
@@ -205,6 +210,40 @@ describe('The daily plan', () => {
     expect(planned).toHaveLength(2);
     expect(planned.find((r) => r.associate_id === REP2)?.target_doors).toBe(5);
     expect(audit.mock.calls[0][1]).toMatchObject({ action: 'sales.assignment.copy', details: { copied: 1 } });
+  });
+
+  it('two rows left by saves at once are cleaned up on the next save, even onto the second row’s area', async () => {
+    db.tables.sales_assignments.push(
+      { id: 'a1', created_at: '2027-01-01T10:00:00Z', ...row({ neighbourhood_id: AREA }) },
+      { id: 'a2', created_at: '2027-01-01T10:00:01Z', ...row({ neighbourhood_id: AREA2 }) }
+    );
+    const res = await assignments.PUT(req('PUT', '/api/sales/assignments', row({ neighbourhood_id: AREA2 })));
+    expect(res.status).toBe(200);
+    expect(db.tables.sales_assignments).toHaveLength(1);
+    expect(db.tables.sales_assignments[0]).toMatchObject({ id: 'a1', neighbourhood_id: AREA2 });
+  });
+
+  it('a day with visits recorded can’t be changed or removed', async () => {
+    db.tables.sales_assignments.push({ id: 'a1', ...row({ assignment_date: today }) });
+    db.tables.sales_visits.push({ id: 'v1', assignment_id: 'a1', associate_id: REP, outcome: 'not_home', recorded_at: new Date().toISOString() });
+    expect((await assignments.PUT(req('PUT', '/api/sales/assignments', row({ assignment_date: today, neighbourhood_id: AREA2 })))).status).toBe(409);
+    expect((await assignments.DELETE(req('DELETE', '/api/sales/assignments', { associate_id: REP, assignment_date: today }))).status).toBe(409);
+    expect(db.tables.sales_assignments[0].neighbourhood_id).toBe(AREA);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('copy leaves out anyone no longer an associate, a switched-off area, and a code no longer theirs', async () => {
+    db.tables.sales_assignments.push(
+      { id: 'a1', ...row({ assignment_date: today }) },
+      { id: 'a2', ...row({ assignment_date: today, associate_id: REP2, rep_code: 'P1-W1-BD', neighbourhood_id: AREA2 }) },
+      { id: 'a3', ...row({ assignment_date: today, associate_id: DRIVER, rep_code: null, neighbourhood_id: null }) }
+    );
+    db.tables.neighbourhoods[1].active = false;
+    db.tables.reps[0].active = false;
+    const res = await assignments.POST(req('POST', '/api/sales/assignments', { action: 'copy', from: today, to: tomorrow }));
+    expect((await res.json()).copied).toBe(1);
+    const planned = db.tables.sales_assignments.filter((r) => r.assignment_date === tomorrow);
+    expect(planned).toEqual([expect.objectContaining({ associate_id: REP, rep_code: null, neighbourhood_id: AREA })]);
   });
 
   it('removes an associate from a day, audit-logged', async () => {

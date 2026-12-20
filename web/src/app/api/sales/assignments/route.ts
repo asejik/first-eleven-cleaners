@@ -40,17 +40,11 @@ export async function GET(request: Request) {
       supabase.from('sales_assignments').select(COLUMNS).eq('assignment_date', date),
       supabase.from('neighbourhoods').select('id, territory_id, name').eq('active', true).order('name'),
       supabase.from('territories').select('id, name').order('id'),
-      supabase.from('sales_assignments').select('id, assignment_date, territory_id, neighbourhood_id').gte('assignment_date', since).lte('assignment_date', today).limit(5000),
+      supabase.from('sales_assignments').select('id, assignment_date, territory_id, neighbourhood_id').gte('assignment_date', since).lte('assignment_date', today).order('assignment_date', { ascending: false }).limit(1000),
     ]);
     for (const r of [associates, codes, assignments, neighbourhoods, territories, recent]) if (r.error) throw r.error;
 
-    const recentIds = (recent.data || []).map((a) => a.id);
-    const visited = new Set<string>();
-    if (recentIds.length) {
-      const { data: visits, error } = await supabase.from('sales_visits').select('assignment_id').in('assignment_id', recentIds).limit(20000);
-      if (error) throw error;
-      for (const v of visits || []) if (v.assignment_id) visited.add(v.assignment_id);
-    }
+    const knocked = await lastKnocked(recent.data || [], (id) => hasVisits(supabase, id));
 
     const codesByLogin = new Map<string, { code: string; territory_id: string }[]>();
     for (const c of codes.data || []) {
@@ -66,12 +60,27 @@ export async function GET(request: Request) {
       assignments: assignments.data || [],
       neighbourhoods: neighbourhoods.data || [],
       territories: territories.data || [],
-      lastKnocked: lastKnocked(recent.data || [], visited),
+      lastKnocked: knocked,
     });
   } catch (err: unknown) {
     return apiError('api/sales/assignments', err, 500);
   }
 }
+
+/** Whether any door was recorded against this assignment (a one-row lookup). */
+async function hasVisits(supabase: Admin, assignmentId: string): Promise<boolean> {
+  const { count, error } = await supabase.from('sales_visits').select('id', { count: 'exact', head: true }).eq('assignment_id', assignmentId);
+  if (error) throw error;
+  return (count ?? 0) > 0;
+}
+
+/** A day with visits already recorded can't be changed or removed: they'd lose their area. */
+async function anyVisits(supabase: Admin, ids: string[]): Promise<boolean> {
+  for (const id of ids) if (await hasVisits(supabase, id)) return true;
+  return false;
+}
+
+const STARTED = 'Visits are already recorded for this day, so it can’t be changed.';
 
 /** Checks the row against the database: a rep, their own active code, an active area in the territory. */
 async function rowProblem(supabase: Admin, row: z.infer<typeof AssignmentSchema>): Promise<string | null> {
@@ -112,10 +121,15 @@ export async function PUT(request: Request) {
     if (exErr) throw exErr;
     let saved;
     if (existing && existing.length) {
+      if (await anyVisits(supabase, existing.map((e) => e.id))) return NextResponse.json({ error: STARTED }, { status: 409 });
       const [keep, ...extra] = existing;
+      // Extra rows (two saves at once) go first, so the update can't clash with one of them
+      if (extra.length) {
+        const { error: delErr } = await supabase.from('sales_assignments').delete().in('id', extra.map((e) => e.id));
+        if (delErr) throw delErr;
+      }
       const { data, error } = await supabase.from('sales_assignments').update(row).eq('id', keep.id).select(COLUMNS).single();
       if (error) throw error;
-      if (extra.length) await supabase.from('sales_assignments').delete().in('id', extra.map((e) => e.id));
       saved = data;
     } else {
       const { data, error } = await supabase.from('sales_assignments').insert({ ...row, created_by: guard.caller.id }).select(COLUMNS).single();
@@ -153,7 +167,18 @@ export async function POST(request: Request) {
     ]);
     if (fErr) throw fErr;
     if (tErr) throw tErr;
-    const rows = copyPlan(from || [], parsed.data.to, new Set((to || []).map((r) => r.associate_id))).map((r) => ({ ...r, created_by: guard.caller.id }));
+    const [{ data: reps }, { data: codes }, { data: areas }] = await Promise.all([
+      supabase.from('customers').select('id').eq('role', 'rep'),
+      supabase.from('reps').select('code, login_customer_id').eq('active', true),
+      supabase.from('neighbourhoods').select('id, territory_id').eq('active', true),
+    ]);
+    // Copied rows follow today's rules: still an associate, their own active code, an active area
+    const isRep = new Set((reps || []).map((r) => r.id));
+    const codeOwner = new Map((codes || []).map((c) => [c.code, c.login_customer_id]));
+    const areaTerritory = new Map((areas || []).map((a) => [a.id, a.territory_id]));
+    const rows = copyPlan(from || [], parsed.data.to, new Set((to || []).map((r) => r.associate_id)))
+      .filter((r) => isRep.has(r.associate_id) && (!r.neighbourhood_id || areaTerritory.get(r.neighbourhood_id) === r.territory_id))
+      .map((r) => ({ ...r, rep_code: r.rep_code && codeOwner.get(r.rep_code) === r.associate_id ? r.rep_code : null, created_by: guard.caller.id }));
     if (rows.length) {
       const { error } = await supabase.from('sales_assignments').insert(rows);
       if (error) throw error;
@@ -181,6 +206,13 @@ export async function DELETE(request: Request) {
     if (parsed.data.assignment_date < texasDate()) return NextResponse.json({ error: 'Past days can’t be changed.' }, { status: 400 });
     if (!isSalesDbConfigured()) return NextResponse.json({ error: 'Needs the database connected.' }, { status: 503 });
     const supabase = createAdminClient();
+    const { data: existing, error: exErr } = await supabase
+      .from('sales_assignments')
+      .select('id')
+      .eq('associate_id', parsed.data.associate_id)
+      .eq('assignment_date', parsed.data.assignment_date);
+    if (exErr) throw exErr;
+    if (await anyVisits(supabase, (existing || []).map((e) => e.id))) return NextResponse.json({ error: STARTED }, { status: 409 });
     const { error } = await supabase.from('sales_assignments').delete().eq('associate_id', parsed.data.associate_id).eq('assignment_date', parsed.data.assignment_date);
     if (error) throw error;
     await recordAdminAction(supabase, {

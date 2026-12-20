@@ -87,10 +87,11 @@ export function AssignmentsPlanner() {
     const saved = data.assignments.find((r) => r.associate_id === a.id);
     drafts[a.id] = { ...(saved ? { ...saved, notes: saved.notes ?? '' } : blank(a)), ...edits[a.id] };
   }
-  const refresh = (associateId?: string) => {
+  // Clear the row's unsaved changes only once the saved plan is back, so it never flashes old values
+  const refresh = async (associateId?: string) => {
+    await queryClient.invalidateQueries({ queryKey: ['sales', 'assignments'] });
     if (associateId) setEdits((e) => Object.fromEntries(Object.entries(e).filter(([id]) => id !== associateId)));
     else setEdits({});
-    return queryClient.invalidateQueries({ queryKey: ['sales', 'assignments'] });
   };
   const goTo = (day: string) => {
     setEdits({});
@@ -105,7 +106,7 @@ export function AssignmentsPlanner() {
     try {
       await send('PUT', { ...d, associate_id: associateId, assignment_date: data.date, notes: d.notes || null });
       addToast({ type: 'success', title: 'Plan saved.' });
-      refresh(associateId);
+      await refresh(associateId);
     } catch (e) {
       addToast({ type: 'error', title: 'Not saved', message: (e as Error).message });
     } finally {
@@ -117,7 +118,7 @@ export function AssignmentsPlanner() {
     try {
       await send('DELETE', { associate_id: associateId, assignment_date: data.date });
       addToast({ type: 'success', title: 'Removed from this day.' });
-      refresh(associateId);
+      await refresh(associateId);
     } catch (e) {
       addToast({ type: 'error', title: 'Not saved', message: (e as Error).message });
     } finally {
@@ -129,7 +130,7 @@ export function AssignmentsPlanner() {
     try {
       const { copied } = await send('POST', { action: 'copy', from: data.today, to: data.date });
       addToast({ type: 'success', title: copied ? `Copied ${copied} from today.` : 'Everyone planned today is already planned here.' });
-      refresh();
+      await refresh();
     } catch (e) {
       addToast({ type: 'error', title: 'Not saved', message: (e as Error).message });
     } finally {

@@ -71,19 +71,31 @@ export function copyPlan<T extends PlanRow>(from: T[], toDate: string, alreadyPl
 
 /**
  * When each area was last knocked: the latest day an assignment in that neighbourhood (or, for
- * a whole-territory day, that territory) had at least one recorded visit.
+ * a whole-territory day, that territory) had at least one recorded visit. Each area's days are
+ * checked newest first and the check stops at the first day with a visit, so it's usually one
+ * small lookup per area, never a list of every visit (PostgREST returns at most 1,000 rows).
  */
-export function lastKnocked(
+export async function lastKnocked(
   assignments: { id: string; assignment_date: string; territory_id: string; neighbourhood_id: string | null }[],
-  visitedAssignmentIds: Set<string>
-): { neighbourhoods: Record<string, string>; territories: Record<string, string> } {
+  hasVisits: (assignmentId: string) => Promise<boolean>
+): Promise<{ neighbourhoods: Record<string, string>; territories: Record<string, string> }> {
+  const areas = new Map<string, typeof assignments>();
+  for (const a of assignments) {
+    const key = a.neighbourhood_id ? `n:${a.neighbourhood_id}` : `t:${a.territory_id}`;
+    areas.set(key, [...(areas.get(key) ?? []), a]);
+  }
   const neighbourhoods: Record<string, string> = {};
   const territories: Record<string, string> = {};
-  for (const a of assignments) {
-    if (!visitedAssignmentIds.has(a.id)) continue;
-    const bucket = a.neighbourhood_id ? neighbourhoods : territories;
-    const key = a.neighbourhood_id ?? a.territory_id;
-    if (!bucket[key] || bucket[key] < a.assignment_date) bucket[key] = a.assignment_date;
-  }
+  await Promise.all(
+    [...areas.entries()].map(async ([key, days]) => {
+      days.sort((x, y) => (x.assignment_date < y.assignment_date ? 1 : -1));
+      for (const day of days) {
+        if (!(await hasVisits(day.id))) continue;
+        if (key.startsWith('n:')) neighbourhoods[key.slice(2)] = day.assignment_date;
+        else territories[key.slice(2)] = day.assignment_date;
+        return;
+      }
+    })
+  );
   return { neighbourhoods, territories };
 }

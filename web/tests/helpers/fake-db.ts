@@ -31,7 +31,9 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
   private rows() {
     return (this.db.tables[this.table] ??= []);
   }
-  select() {
+  private head = false;
+  select(_cols?: string, opts?: { count?: string; head?: boolean }) {
+    if (opts?.head) this.head = true;
     return this;
   }
   insert(rows: Row | Row[]) {
@@ -135,6 +137,7 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
       }
     } else if (this.op === 'update') {
       out = this.rows().filter(match);
+      for (const r of out) if (this.clash({ ...r, ...this.change }, r)) return { data: null, error: { code: '23505', message: 'duplicate key value' } };
       for (const r of out) Object.assign(r, this.change);
     } else {
       out = this.rows().filter(match);
@@ -144,6 +147,7 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
       out = [...out].sort((a, b) => ((a[col] as string) < (b[col] as string) ? -1 : (a[col] as string) > (b[col] as string) ? 1 : 0) * (asc ? 1 : -1));
     }
     out = out.slice(0, this.max);
+    if (this.head) return { data: null, count: out.length, error: null } as { data: unknown; error: unknown };
     if (this.mode === 'single') return out.length === 1 ? { data: out[0], error: null } : { data: null, error: { code: 'PGRST116', message: 'not one row' } };
     if (this.mode === 'maybe') return { data: out[0] ?? null, error: null };
     return { data: out, error: null };
