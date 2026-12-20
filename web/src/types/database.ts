@@ -11,6 +11,388 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      // Phase 2, Milestone 1 (20261219_sales_foundations)
+      neighbourhoods: {
+        Row: {
+          id: string;
+          territory_id: string;
+          name: string;
+          zips: string[];
+          notes: string | null;
+          active: boolean;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          territory_id: string;
+          name: string;
+          zips?: string[];
+          notes?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          territory_id?: string;
+          name?: string;
+          zips?: string[];
+          notes?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      sales_assignments: {
+        Row: {
+          id: string;
+          assignment_date: string;
+          associate_id: string;
+          rep_code: string | null;
+          territory_id: string;
+          neighbourhood_id: string | null;
+          target_doors: number;
+          target_prospects: number;
+          target_bookings: number;
+          notes: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          assignment_date: string;
+          associate_id: string;
+          rep_code?: string | null;
+          territory_id: string;
+          neighbourhood_id?: string | null;
+          target_doors?: number;
+          target_prospects?: number;
+          target_bookings?: number;
+          notes?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          assignment_date?: string;
+          associate_id?: string;
+          rep_code?: string | null;
+          territory_id?: string;
+          neighbourhood_id?: string | null;
+          target_doors?: number;
+          target_prospects?: number;
+          target_bookings?: number;
+          notes?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      prospects: {
+        Row: {
+          id: string;
+          client_id: string | null;
+          full_name: string;
+          phone: string | null;
+          email: string | null;
+          street: string | null;
+          unit: string | null;
+          city: string | null;
+          state: string | null;
+          zip: string | null;
+          home_key: string | null;
+          territory_id: string | null;
+          stage: string;
+          interest: string | null;
+          source: string;
+          owner_id: string | null;
+          rep_code: string | null;
+          customer_id: string | null;
+          duplicate_of: string | null;
+          merged_at: string | null;
+          is_test: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          client_id?: string | null;
+          full_name: string;
+          phone?: string | null;
+          email?: string | null;
+          street?: string | null;
+          unit?: string | null;
+          city?: string | null;
+          state?: string | null;
+          zip?: string | null;
+          home_key?: string | null;
+          territory_id?: string | null;
+          stage?: string;
+          interest?: string | null;
+          source?: string;
+          owner_id?: string | null;
+          rep_code?: string | null;
+          customer_id?: string | null;
+          duplicate_of?: string | null;
+          merged_at?: string | null;
+          is_test?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          client_id?: string | null;
+          full_name?: string;
+          phone?: string | null;
+          email?: string | null;
+          street?: string | null;
+          unit?: string | null;
+          city?: string | null;
+          state?: string | null;
+          zip?: string | null;
+          home_key?: string | null;
+          territory_id?: string | null;
+          stage?: string;
+          interest?: string | null;
+          source?: string;
+          owner_id?: string | null;
+          rep_code?: string | null;
+          customer_id?: string | null;
+          duplicate_of?: string | null;
+          merged_at?: string | null;
+          is_test?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      sales_visits: {
+        Row: {
+          id: string;
+          client_id: string;
+          associate_id: string;
+          assignment_id: string | null;
+          prospect_id: string | null;
+          street: string | null;
+          unit: string | null;
+          zip: string | null;
+          home_key: string | null;
+          territory_id: string | null;
+          outcome: string;
+          notes: string | null;
+          is_test: boolean;
+          recorded_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          client_id: string;
+          associate_id: string;
+          assignment_id?: string | null;
+          prospect_id?: string | null;
+          street?: string | null;
+          unit?: string | null;
+          zip?: string | null;
+          home_key?: string | null;
+          territory_id?: string | null;
+          outcome: string;
+          notes?: string | null;
+          is_test?: boolean;
+          recorded_at: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          client_id?: string;
+          associate_id?: string;
+          assignment_id?: string | null;
+          prospect_id?: string | null;
+          street?: string | null;
+          unit?: string | null;
+          zip?: string | null;
+          home_key?: string | null;
+          territory_id?: string | null;
+          outcome?: string;
+          notes?: string | null;
+          is_test?: boolean;
+          recorded_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      sales_materials: {
+        Row: {
+          id: string;
+          name: string;
+          unit_cost: number;
+          active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          unit_cost?: number;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          unit_cost?: number;
+          active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      material_issues: {
+        Row: {
+          id: string;
+          client_id: string | null;
+          material_id: string;
+          quantity: number;
+          associate_id: string;
+          kind: string;
+          prospect_id: string | null;
+          visit_id: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          client_id?: string | null;
+          material_id: string;
+          quantity: number;
+          associate_id: string;
+          kind: string;
+          prospect_id?: string | null;
+          visit_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          client_id?: string | null;
+          material_id?: string;
+          quantity?: number;
+          associate_id?: string;
+          kind?: string;
+          prospect_id?: string | null;
+          visit_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      follow_ups: {
+        Row: {
+          id: string;
+          client_id: string | null;
+          prospect_id: string;
+          owner_id: string | null;
+          due_at: string;
+          channel: string;
+          status: string;
+          outcome: string | null;
+          created_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          client_id?: string | null;
+          prospect_id: string;
+          owner_id?: string | null;
+          due_at: string;
+          channel: string;
+          status?: string;
+          outcome?: string | null;
+          created_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          client_id?: string | null;
+          prospect_id?: string;
+          owner_id?: string | null;
+          due_at?: string;
+          channel?: string;
+          status?: string;
+          outcome?: string | null;
+          created_at?: string;
+          completed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      consent_records: {
+        Row: {
+          id: string;
+          prospect_id: string | null;
+          customer_id: string | null;
+          channel: string;
+          purpose: string;
+          granted: boolean;
+          wording_version: string;
+          method: string;
+          captured_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          prospect_id?: string | null;
+          customer_id?: string | null;
+          channel: string;
+          purpose?: string;
+          granted: boolean;
+          wording_version: string;
+          method: string;
+          captured_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          prospect_id?: string | null;
+          customer_id?: string | null;
+          channel?: string;
+          purpose?: string;
+          granted?: boolean;
+          wording_version?: string;
+          method?: string;
+          captured_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      contact_suppressions: {
+        Row: {
+          id: string;
+          kind: string;
+          value: string;
+          reason: string;
+          source: string;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          kind: string;
+          value: string;
+          reason: string;
+          source: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          kind?: string;
+          value?: string;
+          reason?: string;
+          source?: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       addresses: {
         Row: {
           id: string;
@@ -1347,6 +1729,7 @@ export type Database = {
           referral_code: string | null;
           referral_discount: number;
           intro_discount: number;
+          prospect_id: string | null;
           credit_applied: number;
           match_ready_intake_exempt: boolean;
           match_ready_override_reason: string | null;
@@ -1417,6 +1800,7 @@ export type Database = {
           referral_code?: string | null;
           referral_discount?: number;
           intro_discount?: number;
+          prospect_id?: string | null;
           credit_applied?: number;
           match_ready_intake_exempt?: boolean;
           match_ready_override_reason?: string | null;
@@ -1487,6 +1871,7 @@ export type Database = {
           referral_code?: string | null;
           referral_discount?: number;
           intro_discount?: number;
+          prospect_id?: string | null;
           credit_applied?: number;
           match_ready_intake_exempt?: boolean;
           match_ready_override_reason?: string | null;

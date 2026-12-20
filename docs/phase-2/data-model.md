@@ -178,6 +178,13 @@ The current consent for a channel is the newest record. Rows are never updated o
 
 Unique on (`kind`, `value`). It is checked before any follow-up, any marketing send, and when a new prospect is registered (a suppressed address shows "Do not knock").
 
+### Built in the first migration (`20261219_sales_foundations.sql`)
+Four details beyond the tables above:
+- `consent_records` can't be edited in the database itself: an update is refused, and so is a delete unless the privacy-request tool or the test-data cleanup turns it on (`SET LOCAL app.consent_delete = 'on'`).
+- `prospects.is_test` and `sales_visits.is_test` mark field-test records for the cleanup.
+- `prospects.interest`: the "Interested in" answer on the New prospect screen.
+- An assignment with no neighbourhood (the whole territory) still counts once per associate per day.
+
 ### Changes to existing tables (Milestone 1)
 - `customers.role`: add `sales_manager` to the CHECK.
 - `orders.prospect_id` uuid FK `prospects`, nullable.
