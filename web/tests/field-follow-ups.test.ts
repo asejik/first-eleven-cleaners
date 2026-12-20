@@ -275,3 +275,41 @@ describe('Manager: passing a follow-up to another associate (AT-16)', () => {
     expect((await reassign({})).status).toBe(403);
   });
 });
+
+describe('Review fixes: half-finished outcomes, blocked follow-ups', () => {
+  it('Booked closes the prospect’s other open follow-ups too', async () => {
+    rows('follow_ups').push({ id: 'f-2nd', client_id: uuid(96), prospect_id: P1, owner_id: ADA, due_at: followUpDueAt(addDaysToDate(date, 5)), channel: 'visit', status: 'open', created_at: EARLIER });
+    await outcome({ outcome: 'booked' });
+    expect(rows('follow_ups').filter((f) => f.prospect_id === P1).map((f) => f.status)).toEqual(['done', 'cancelled']);
+  });
+
+  it('a first try that closed the follow-up but stopped before the stage: the re-send finishes it', async () => {
+    rows('follow_ups').find((f) => f.id === F1)!.status = 'done';
+    rows('follow_ups').find((f) => f.id === F1)!.outcome = 'not_interested';
+    rows('follow_ups').push({ id: 'f-2nd', client_id: uuid(97), prospect_id: P1, owner_id: ADA, due_at: followUpDueAt(addDaysToDate(date, 5)), channel: 'visit', status: 'open', created_at: EARLIER });
+    expect(await (await outcome({ outcome: 'not_interested' })).json()).toMatchObject({ already: true });
+    expect(p1().stage).toBe('not_interested');
+    expect(rows('follow_ups').find((f) => f.id === 'f-2nd')!.status).toBe('cancelled');
+  });
+
+  it('a booking queued for a follow-up already closed another way still counts', async () => {
+    rows('follow_ups').find((f) => f.id === F1)!.status = 'cancelled';
+    await outcome({ outcome: 'booked' });
+    expect(p1().stage).toBe('booked');
+  });
+
+  it('follow-ups for someone not to be contacted are closed when found; missing consent only hides them', async () => {
+    rows('consent_records').push({ id: 'c9', prospect_id: P1, channel: 'phone', granted: false, created_at: new Date().toISOString() });
+    expect(await list()).toEqual([]);
+    expect(rows('follow_ups').find((f) => f.id === F1)!.status).toBe('open');
+    rows('contact_suppressions').push({ kind: 'email', value: 'maria@example.com', reason: 'opt_out', source: 'staff' });
+    expect(await list()).toEqual([]);
+    expect(rows('follow_ups').find((f) => f.id === F1)).toMatchObject({ status: 'cancelled', outcome: 'not_contactable' });
+  });
+
+  it('overdue follow-ups from more than 60 days ago aren’t listed', async () => {
+    rows('follow_ups').find((f) => f.id === F1)!.due_at = followUpDueAt(addDaysToDate(date, -61));
+    expect(await list()).toEqual([]);
+  });
+});
+

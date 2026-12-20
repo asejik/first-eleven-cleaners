@@ -128,7 +128,8 @@ export const FOLLOW_UP_OUTCOMES = [
   { key: 'do_not_contact', label: 'Do not contact' },
 ] as const;
 export type FollowUpOutcome = (typeof FOLLOW_UP_OUTCOMES)[number]['key'];
-export const outcomeLabel = (key: string | null | undefined) => FOLLOW_UP_OUTCOMES.find((o) => o.key === key)?.label ?? (key === 'cancelled' ? 'Cancelled' : key ?? '');
+const CLOSED_LABELS: Record<string, string> = { cancelled: 'Cancelled', not_contactable: 'Closed: not to be contacted' };
+export const outcomeLabel = (key: string | null | undefined) => FOLLOW_UP_OUTCOMES.find((o) => o.key === key)?.label ?? (key ? (CLOSED_LABELS[key] ?? key) : '');
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const queued = {

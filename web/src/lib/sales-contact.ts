@@ -167,6 +167,9 @@ export async function markDoNotContact(supabase: Admin, subject: ContactSubject,
   }
 }
 
+/** Overdue follow-ups older than this aren't listed (the associate missed them; the manager can see the prospect). */
+export const OVERDUE_LISTED_DAYS = 60;
+
 export interface OpenFollowUp {
   id: string;
   prospect_id: string;
@@ -180,10 +183,21 @@ export interface OpenFollowUp {
 /**
  * Open follow-ups due before `until`, for one associate or the whole team, with their prospect.
  * Only the ones that may still be used are returned (AT-5): nobody on the do-not-contact list,
- * no customer, and a call or email only while the person's consent for it stands.
+ * no customer, and a call or email only while the person's consent for it stands. Overdue ones
+ * from more than 60 days ago aren't listed.
  */
-export async function openFollowUps(supabase: Admin, { ownerId, until, limit = 1000 }: { ownerId?: string; until: string; limit?: number }): Promise<{ rows: OpenFollowUp[]; limited: boolean }> {
-  let query = supabase.from('follow_ups').select('id, prospect_id, owner_id, due_at, channel, created_at').eq('status', 'open').lt('due_at', until).order('due_at', { ascending: true }).limit(limit);
+export async function openFollowUps(
+  supabase: Admin,
+  { ownerId, until, since = new Date(Date.now() - OVERDUE_LISTED_DAYS * 86_400_000).toISOString(), limit = 1000 }: { ownerId?: string; until: string; since?: string; limit?: number }
+): Promise<{ rows: OpenFollowUp[]; limited: boolean }> {
+  let query = supabase
+    .from('follow_ups')
+    .select('id, prospect_id, owner_id, due_at, channel, created_at')
+    .eq('status', 'open')
+    .gte('due_at', since)
+    .lt('due_at', until)
+    .order('due_at', { ascending: true })
+    .limit(limit);
   if (ownerId) query = query.eq('owner_id', ownerId);
   const { data, error } = await query;
   if (error) throw error;
@@ -200,13 +214,25 @@ export async function openFollowUps(supabase: Admin, { ownerId, until, limit = 1
   const subjects = [...prospects.values()].filter((p) => !p.merged_at);
   const [consent, blocked] = await Promise.all([currentConsent(supabase, subjects.map((p) => p.id)), suppressedIds(supabase, subjects)]);
   const rows: OpenFollowUp[] = [];
+  const closed: string[] = [];
   for (const f of list) {
     const p = prospects.get(f.prospect_id);
-    if (!p || p.merged_at) continue;
-    if (followUpBlock(p, f.channel, consent.get(p.id), blocked.has(p.id))) continue;
+    if (!p || p.merged_at) {
+      closed.push(f.id);
+      continue;
+    }
+    const block = followUpBlock(p, f.channel, consent.get(p.id), blocked.has(p.id));
+    // Not to be contacted, or now a customer: closed for good, so they never pile up. Missing
+    // consent or address could still change, so those wait (hidden).
+    if (block === 'do_not_contact' || block === 'customer') closed.push(f.id);
+    if (block) continue;
     const { merged_at: _merged, ...prospect } = p;
     void _merged;
     rows.push({ ...f, prospect });
+  }
+  for (const part of chunks(closed)) {
+    const { error: closeErr } = await supabase.from('follow_ups').update({ status: 'cancelled', outcome: 'not_contactable', completed_at: new Date().toISOString() }).in('id', part).eq('status', 'open');
+    if (closeErr) throw closeErr;
   }
   return { rows, limited: list.length === limit };
 }

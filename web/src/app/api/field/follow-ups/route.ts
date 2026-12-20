@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { FOLLOW_UP_WINDOW_DAYS, FollowUpOutcomeSchema } from '@/lib/sales-prospects';
-import { SUBJECT_COLUMNS, cancelOpenFollowUps, markDoNotContact, openFollowUps, scheduleFollowUp } from '@/lib/sales-contact';
+import { SUBJECT_COLUMNS, markDoNotContact, openFollowUps, scheduleFollowUp } from '@/lib/sales-contact';
 import { visitTime } from '@/lib/field-visits';
 import { addDaysToDate, texasDate, texasDayStartUtc } from '@/lib/texas-time';
 import { apiError } from '@/lib/api-errors';
@@ -15,8 +15,8 @@ import { apiError } from '@/lib/api-errors';
  * the do-not-contact list, or whose consent for that channel has gone, is never listed.
  *
  * POST (the weak-signal queue): the outcome of one of their own follow-ups, saved once per
- * client_id. Reached moves a New prospect to Contacted; Booked to Booked; Not interested closes
- * the prospect and its other follow-ups; No answer schedules the next try first, then closes this
+ * client_id. Reached moves a New prospect to Contacted; Booked and Not interested set the stage
+ * and close the prospect's other follow-ups; No answer schedules the next try first, then closes this
  * one; Do not contact withdraws consent, adds the do-not-contact entries and closes them all.
  * Another associate's follow-up (reassigned by the manager since) is refused, without saying whose.
  */
@@ -55,6 +55,40 @@ export async function GET(request: Request) {
   }
 }
 
+type Admin = ReturnType<typeof createAdminClient>;
+type Subject = { id: string; stage: string };
+
+/**
+ * What an outcome does to the prospect, safe to repeat: Booked and Not interested set the stage
+ * and close its other open follow-ups; Reached moves New to Contacted, and Follow-up back to
+ * Contacted when nothing else is planned. A customer or a do-not-contact prospect keeps its stage.
+ */
+async function applyOutcome(supabase: Admin, subject: Subject, outcome: string, followUpId: string) {
+  if (subject.stage === 'customer' || subject.stage === 'do_not_contact') return;
+  const setStage = async (stage: string) => {
+    const { error } = await supabase.from('prospects').update({ stage, updated_at: new Date().toISOString() }).eq('id', subject.id);
+    if (error) throw error;
+  };
+  if (outcome === 'booked' || outcome === 'not_interested') {
+    const { error } = await supabase
+      .from('follow_ups')
+      .update({ status: 'cancelled', outcome, completed_at: new Date().toISOString() })
+      .eq('prospect_id', subject.id)
+      .eq('status', 'open')
+      .neq('id', followUpId);
+    if (error) throw error;
+    await setStage(outcome);
+    return;
+  }
+  if (outcome !== 'reached') return;
+  if (subject.stage === 'new') return setStage('contacted');
+  if (subject.stage === 'follow_up') {
+    const { count, error } = await supabase.from('follow_ups').select('id', { count: 'exact', head: true }).eq('prospect_id', subject.id).eq('status', 'open').neq('id', followUpId);
+    if (error) throw error;
+    if (!count) await setStage('contacted');
+  }
+}
+
 const NOT_YOURS = 'This follow-up is no longer yours: it may have been passed to someone else.';
 
 export async function POST(request: Request) {
@@ -77,10 +111,13 @@ export async function POST(request: Request) {
     if (pErr) throw pErr;
     if (!subject) return NextResponse.json({ error: NOT_YOURS }, { status: 409 });
 
-    // Already closed: the first send got through (a re-send after a lost reply)
+    // Already closed: the first send got through (a re-send after a lost reply), or another outcome
+    // closed it (Not interested on the same prospect). What this outcome does to the prospect is
+    // applied again (safe to repeat), so a first try that stopped half way is finished; a booking
+    // counts even if the follow-up was closed some other way.
     if (followUp.status !== 'open') {
-      // Do not contact is finished again in case the first try stopped half way
       if (input.outcome === 'do_not_contact') await markDoNotContact(supabase, subject, { id: me, method: 'in_person', source: 'field_follow_up' });
+      else if (followUp.status === 'done' || input.outcome === 'booked') await applyOutcome(supabase, subject, input.outcome, followUp.id);
       return NextResponse.json({ saved: true, already: true });
     }
 
@@ -102,6 +139,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ saved: true, notice: 'Done: they won’t be contacted again, and the address shows “Do not knock”.' });
     }
 
+    // The prospect first (safe to repeat), then this follow-up: a failure in between is mended by the re-send
+    await applyOutcome(supabase, subject, input.outcome, followUp.id);
     const { error: closeErr } = await supabase
       .from('follow_ups')
       .update({ status: 'done', outcome: input.note ? `${input.outcome}: ${input.note}` : input.outcome, completed_at: new Date().toISOString() })
@@ -109,22 +148,6 @@ export async function POST(request: Request) {
       .eq('status', 'open');
     if (closeErr) throw closeErr;
 
-    const stage =
-      input.outcome === 'booked' ? 'booked' : input.outcome === 'not_interested' ? 'not_interested' : input.outcome === 'reached' && subject.stage === 'new' ? 'contacted' : null;
-    if (input.outcome === 'not_interested') await cancelOpenFollowUps(supabase, subject.id, 'not_interested');
-    if (stage && subject.stage !== 'customer' && subject.stage !== 'do_not_contact') {
-      const { error: stageErr } = await supabase.from('prospects').update({ stage, updated_at: new Date().toISOString() }).eq('id', subject.id);
-      if (stageErr) throw stageErr;
-    }
-    // Reached with nothing else planned: from Follow-up back to Contacted
-    if (input.outcome === 'reached' && subject.stage === 'follow_up') {
-      const { count, error: cErr } = await supabase.from('follow_ups').select('id', { count: 'exact', head: true }).eq('prospect_id', subject.id).eq('status', 'open');
-      if (cErr) throw cErr;
-      if (!count) {
-        const { error: stageErr } = await supabase.from('prospects').update({ stage: 'contacted', updated_at: new Date().toISOString() }).eq('id', subject.id);
-        if (stageErr) throw stageErr;
-      }
-    }
     return NextResponse.json({ saved: true, ...(notice ? { notice } : {}) });
   } catch (err: unknown) {
     return apiError('api/field/follow-ups', err, 500);
