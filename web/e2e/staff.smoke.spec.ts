@@ -31,6 +31,23 @@ test.describe('Staff tools', () => {
     await expect(page.getByText(/No rep code is linked/)).toBeVisible();
   });
 
+  // Weak signal (AT-9): offline, the visit waits on the phone; back online, it's sent
+  test('field app: a visit recorded with no signal is sent when the signal returns', async ({ page, context }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Record a visit' }).click();
+    // Warm the visit route up so the online send isn't a first compile
+    await page.request.post('/api/field/visits', { data: {} });
+    await context.setOffline(true);
+    await page.getByLabel('House number and street').fill('1240 Elm St');
+    await page.getByLabel('ZIP').fill('75093');
+    await page.getByRole('button', { name: 'Not home' }).click({ timeout: 15_000 });
+    await expect(page.getByText('1 visit waiting to send.', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await context.setOffline(false);
+    await expect(page.getByText(/waiting to send/)).toHaveCount(0, { timeout: 20_000 });
+  });
+
   test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control/sales');

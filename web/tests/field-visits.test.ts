@@ -131,6 +131,21 @@ describe('Recording a visit', () => {
     expect(db.tables.sales_visits[0].outcome).toBe('not_home');
   });
 
+  it('a visit queued under another login on this phone is not saved as the signed-in associate’s', async () => {
+    who.id = BO;
+    const res = await post(visits, '/api/field/visits', visit({ owner_id: ADA }));
+    // 401: it stays on the phone, waiting for its own associate
+    expect(res.status).toBe(401);
+    expect(db.tables.sales_visits).toHaveLength(0);
+    expect((await post(visits, '/api/field/visits', visit({ owner_id: BO }))).status).toBe(200);
+  });
+
+  it('two copies arriving at once are saved once', async () => {
+    const [a, b] = await Promise.all([post(visits, '/api/field/visits', visit()), post(visits, '/api/field/visits', visit())]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(db.tables.sales_visits).toHaveLength(1);
+  });
+
   it('refuses an address without a house number, a bad ZIP and an unknown outcome', async () => {
     expect((await post(visits, '/api/field/visits', visit({ street: 'Elm Street' }))).status).toBe(400);
     expect((await post(visits, '/api/field/visits', visit({ zip: '7509' }))).status).toBe(400);

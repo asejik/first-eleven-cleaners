@@ -44,14 +44,18 @@ export function indexedDbStorage(userId: string): QueueStorage {
   };
 }
 
-export async function sendQueueItem(item: QueueItem): Promise<SendResult> {
+/**
+ * Sends one item as its owner: the server refuses it (401, so it waits) when the phone is now
+ * signed in as someone else, so one associate's visits are never saved as another's.
+ */
+export async function sendQueueItem(item: QueueItem, ownerId: string): Promise<SendResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(ENDPOINTS[item.kind], {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...item.payload, client_id: item.client_id }),
+      body: JSON.stringify({ ...item.payload, client_id: item.client_id, owner_id: ownerId }),
       signal: controller.signal,
       cache: 'no-store',
     });
@@ -71,7 +75,7 @@ export function fieldQueueFor(userId: string): FieldQueue {
   if (active?.userId === userId) return active.queue;
   active?.queue.stop();
   active?.detach();
-  const queue = new FieldQueue(indexedDbStorage(userId), sendQueueItem);
+  const queue = new FieldQueue(indexedDbStorage(userId), (item) => sendQueueItem(item, userId));
   const retry = () => void queue.flush();
   const onVisible = () => {
     if (document.visibilityState === 'visible') retry();
@@ -88,6 +92,13 @@ export function fieldQueueFor(userId: string): FieldQueue {
   };
   void queue.flush();
   return queue;
+}
+
+/** Stops the running queue (no listeners, no timer) when nobody with field tools is signed in. Its items stay stored. */
+export function stopFieldQueue(): void {
+  active?.queue.stop();
+  active?.detach();
+  active = null;
 }
 
 /** Items still waiting on this phone, for every login that used it. */

@@ -37,21 +37,26 @@ export interface QueueStorage {
 }
 
 /** What the server said: saved (or already saved), try again later, or refused for good. */
-export type SendResult = { status: 'saved' } | { status: 'retry' } | { status: 'refused'; reason: string };
+export type SendResult = { status: 'saved' } | { status: 'retry'; serverError?: boolean } | { status: 'refused'; reason: string };
 
 export type Sender = (item: QueueItem) => Promise<SendResult>;
 
 export const RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];
+/** A server error this many times in a row on the same item: it's set aside, so it can't block the rest. */
+export const MAX_SERVER_ERRORS = 6;
 export const retryDelay = (attempt: number) => RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
 
 /** Maps an HTTP answer to a send result. Network errors and timeouts never reach here: they retry. */
 export function resultFromStatus(status: number, error?: string): SendResult {
   if (status >= 200 && status < 300) return { status: 'saved' };
-  // Not allowed, not found (switch closed), invalid: retrying won't help
-  if (status === 400 || status === 403 || status === 404 || status === 409 || status === 422) {
+  // Not allowed or invalid: retrying won't help
+  if (status === 400 || status === 403 || status === 409 || status === 422) {
     return { status: 'refused', reason: error || 'The server refused this item.' };
   }
-  // Signed out (401), too many requests (429), server errors: try again later
+  // A server error might clear, but not for ever (see MAX_SERVER_ERRORS)
+  if (status >= 500) return { status: 'retry', serverError: true };
+  // Signed out or signed in as someone else (401), the switch briefly closed (404), too many
+  // requests (429): the item waits on the phone for its own associate
   return { status: 'retry' };
 }
 
@@ -68,19 +73,17 @@ export class FieldQueue {
   private timer: unknown = null;
   private listeners = new Set<(s: QueueState) => void>();
   private stopped = false;
+  /** Server errors in a row for the item at the front of the queue */
+  private serverErrors = { clientId: '', count: 0 };
+  /** False when the phone's storage couldn't be read: it's never overwritten until it can be. */
+  private storageRead = false;
   private setTimer: (fn: () => void, ms: number) => unknown;
   private clearTimer: (handle: unknown) => void;
 
   constructor(private storage: QueueStorage, private send: Sender, opts: QueueOptions = {}) {
     this.setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-    this.loaded = storage.load().then(
-      (s) => {
-        this.state = { items: s.items ?? [], failed: s.failed ?? [] };
-        this.emit();
-      },
-      () => undefined
-    );
+    this.loaded = this.readStorage();
   }
 
   get snapshot(): QueueState {
@@ -98,15 +101,34 @@ export class FieldQueue {
     for (const fn of this.listeners) fn(s);
   }
 
+  /** Reads what's kept on the phone; anything already in memory stays, after it. */
+  private async readStorage(): Promise<void> {
+    try {
+      const s = await this.storage.load();
+      const known = new Set([...this.state.items, ...this.state.failed].map((i) => i.client_id));
+      this.state = {
+        items: [...(s.items ?? []).filter((i) => !known.has(i.client_id)), ...this.state.items],
+        failed: [...(s.failed ?? []).filter((i) => !known.has(i.client_id)), ...this.state.failed],
+      };
+      this.storageRead = true;
+      this.emit();
+    } catch {
+      // Unreadable storage: work from memory and try reading again on the next save
+    }
+  }
+
   private async persist() {
-    await this.storage.save(this.snapshot);
+    if (this.stopped) return;
+    if (!this.storageRead) await this.readStorage();
+    // Never overwrite storage we couldn't read, and a failed save keeps the item in memory
+    if (this.storageRead) await this.storage.save(this.snapshot).catch(() => undefined);
     this.emit();
   }
 
   /** Queue an item (kept on the phone first), then try to send everything. */
   async add(item: QueueItem): Promise<void> {
     await this.loaded;
-    if (this.state.items.some((i) => i.client_id === item.client_id)) return;
+    if (this.stopped || this.state.items.some((i) => i.client_id === item.client_id)) return;
     this.state.items.push(item);
     await this.persist();
     await this.flush();
@@ -135,6 +157,14 @@ export class FieldQueue {
       } catch {
         result = { status: 'retry' };
       }
+      // Signed out meanwhile: nothing more is written to the phone
+      if (this.stopped) return;
+      if (result.status === 'retry' && result.serverError) {
+        this.serverErrors = this.serverErrors.clientId === item.client_id ? { clientId: item.client_id, count: this.serverErrors.count + 1 } : { clientId: item.client_id, count: 1 };
+        if (this.serverErrors.count >= MAX_SERVER_ERRORS) {
+          result = { status: 'refused', reason: 'The server couldn’t save this. Tell your manager.' };
+        }
+      }
       if (result.status === 'retry') {
         this.timer = this.setTimer(() => {
           this.timer = null;
@@ -146,6 +176,7 @@ export class FieldQueue {
       this.state.items.shift();
       if (result.status === 'refused') this.state.failed.push({ ...item, reason: result.reason });
       this.attempt = 0;
+      this.serverErrors = { clientId: '', count: 0 };
       await this.persist();
     }
   }
@@ -153,6 +184,7 @@ export class FieldQueue {
   /** Remove an item from "Couldn't save" once the associate has seen it. */
   async dismiss(clientId: string) {
     await this.loaded;
+    if (this.stopped) return;
     this.state.failed = this.state.failed.filter((f) => f.client_id !== clientId);
     await this.persist();
   }

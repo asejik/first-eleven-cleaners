@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { VisitSchema, isUsableHomeKey, visitTime } from '@/lib/field-visits';
 import { getSalesSwitch } from '@/lib/sales-switch';
-import { homeKey } from '@/lib/referrals';
+import { homeKey } from '@/lib/home-key';
 import { texasDate } from '@/lib/texas-time';
 import { apiError } from '@/lib/api-errors';
 
@@ -39,6 +39,8 @@ export async function POST(request: Request) {
 
     const supabase = createAdminClient();
     const me = guard.caller.id;
+    // Queued under another login on this phone: it waits there for its own associate
+    if (visit.owner_id && visit.owner_id !== me) return NextResponse.json({ error: 'Signed in as someone else.' }, { status: 401 });
     const repeat = await alreadySaved(supabase, visit.client_id, me);
     if (repeat) return repeat;
 

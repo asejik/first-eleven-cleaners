@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { isUsableHomeKey } from '@/lib/field-visits';
-import { homeKey } from '@/lib/referrals';
+import { homeKey } from '@/lib/home-key';
 import { apiError } from '@/lib/api-errors';
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FieldQueue, resultFromStatus, retryDelay, type QueueItem, type QueueState, type SendResult } from '@/lib/field-queue';
+import { FieldQueue, MAX_SERVER_ERRORS, resultFromStatus, retryDelay, type QueueItem, type QueueState, type SendResult } from '@/lib/field-queue';
 
 // ---------------------------------------------------------------------------
 // The weak-signal queue (docs/phase-2/weak-signal.md, AT-9 to AT-11): kept on the phone, sent
@@ -53,8 +53,10 @@ const item = (n: number): QueueItem => ({
 describe('The weak-signal queue', () => {
   it('maps server answers: saved, refused for good, or try again', () => {
     expect(resultFromStatus(200)).toEqual({ status: 'saved' });
-    for (const s of [400, 403, 404, 409, 422]) expect(resultFromStatus(s, 'Nope').status).toBe('refused');
-    for (const s of [401, 408, 429, 500, 502, 503]) expect(resultFromStatus(s).status).toBe('retry');
+    for (const s of [400, 403, 409, 422]) expect(resultFromStatus(s, 'Nope').status).toBe('refused');
+    // Signed in as someone else, switch briefly closed, too many requests: the item waits
+    for (const s of [401, 404, 408, 429]) expect(resultFromStatus(s)).toEqual({ status: 'retry' });
+    for (const s of [500, 502, 503]) expect(resultFromStatus(s)).toEqual({ status: 'retry', serverError: true });
   });
 
   it('retries after 30 s, 1 min, 2 min, then every 5 min', () => {
@@ -211,5 +213,77 @@ describe('The weak-signal queue', () => {
     expect(timers.pending).toHaveLength(0);
     await q.flush();
     expect(calls).toBe(1);
+  });
+
+  it('an item the server keeps failing on is set aside, so the rest still go', async () => {
+    const { store, storage } = memoryStorage();
+    const timers = fakeTimers();
+    const q = new FieldQueue(
+      storage,
+      async (i): Promise<SendResult> => (i.client_id === item(1).client_id ? { status: 'retry', serverError: true } : { status: 'saved' }),
+      timers.opts
+    );
+    await q.add(item(1));
+    await q.add(item(2));
+    for (let n = 0; n < MAX_SERVER_ERRORS; n++) await timers.fire();
+    expect(store.state.items).toHaveLength(0);
+    expect(store.state.failed.map((f) => f.client_id)).toEqual([item(1).client_id]);
+  });
+
+  it('signed out while a send is on its way: nothing is written back to the phone', async () => {
+    const { store, storage } = memoryStorage({ items: [item(1), item(2)], failed: [] });
+    let release: (r: SendResult) => void = () => undefined;
+    const q = new FieldQueue(storage, () => new Promise<SendResult>((r) => (release = r)));
+    const running = q.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    const savesBefore = store.saves;
+    q.stop();
+    release({ status: 'saved' });
+    await running;
+    expect(store.saves).toBe(savesBefore);
+    await q.add(item(3));
+    expect(store.saves).toBe(savesBefore);
+  });
+
+  it('storage that can’t be read is never overwritten; the item is still sent from memory', async () => {
+    const saved: QueueState[] = [];
+    let readable = false;
+    const storage = {
+      load: async (): Promise<QueueState> => {
+        if (!readable) throw new Error('IndexedDB unavailable');
+        return { items: [item(9)], failed: [] };
+      },
+      save: async (st: QueueState) => {
+        saved.push(st);
+      },
+    };
+    const sent: string[] = [];
+    const q = new FieldQueue(storage, async (i) => {
+      sent.push(i.client_id);
+      return { status: 'retry' };
+    });
+    await q.add(item(1));
+    expect(saved).toHaveLength(0);
+    expect(sent).toEqual([item(1).client_id]);
+    // Readable again: what was stored is kept, ahead of what was added meanwhile
+    readable = true;
+    await q.add(item(2));
+    expect(saved.at(-1)?.items.map((i) => i.client_id)).toEqual([item(9).client_id, item(1).client_id, item(2).client_id]);
+  });
+
+  it('a save that fails keeps the item in memory and still sends it', async () => {
+    const storage = {
+      load: async (): Promise<QueueState> => ({ items: [], failed: [] }),
+      save: async () => {
+        throw new Error('quota');
+      },
+    };
+    const sent: string[] = [];
+    const q = new FieldQueue(storage, async (i) => {
+      sent.push(i.client_id);
+      return { status: 'saved' };
+    });
+    await expect(q.add(item(1))).resolves.toBeUndefined();
+    expect(sent).toEqual([item(1).client_id]);
   });
 });
