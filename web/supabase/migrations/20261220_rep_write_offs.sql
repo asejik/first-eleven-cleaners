@@ -4,7 +4,13 @@
 -- writes the amount off from the weekly payouts panel. The amount is what was still to recover
 -- at the end of that payout week; from then on it no longer shows as "to recover". Rows are
 -- never edited: the history keeps them. One per code per week. Server only (service role).
+-- Chargebacks follow the person (client 2026-12-20): one login's codes share the carry-over,
+-- from the week they were linked (reps.login_linked_at), so linking never changes a paid week.
+-- Codes already linked count from today.
 -- Run before merging the "payout write-offs" PR. Safe to run twice.
+
+ALTER TABLE public.reps ADD COLUMN IF NOT EXISTS login_linked_at TIMESTAMPTZ;
+UPDATE public.reps SET login_linked_at = NOW() WHERE login_customer_id IS NOT NULL AND login_linked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS public.rep_write_offs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -23,3 +29,4 @@ GRANT ALL ON public.rep_write_offs TO service_role;
 
 -- ROLLBACK
 -- DROP TABLE IF EXISTS public.rep_write_offs;
+-- ALTER TABLE public.reps DROP COLUMN IF EXISTS login_linked_at;

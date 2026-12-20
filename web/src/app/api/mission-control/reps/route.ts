@@ -92,7 +92,7 @@ export async function POST(request: Request) {
         }
         loginId = login.id;
       }
-      const { data: linked } = await supabase.from('reps').update({ login_customer_id: loginId }).eq('code', code).select('code');
+      const { data: linked } = await supabase.from('reps').update({ login_customer_id: loginId, login_linked_at: loginId ? new Date().toISOString() : null }).eq('code', code).select('code');
       if (!linked || linked.length === 0) return NextResponse.json({ error: 'No rep has that code.' }, { status: 404 });
       await recordAdminAction(supabase, {
         actor: auth.customer,

@@ -1194,6 +1194,8 @@ CREATE TABLE IF NOT EXISTS reps (
 -- Which login sees this code's sign-ups and payout (20261201_staff_rep_logins)
 ALTER TABLE reps ADD COLUMN IF NOT EXISTS login_customer_id UUID REFERENCES customers(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_reps_login ON reps(login_customer_id) WHERE login_customer_id IS NOT NULL;
+-- When the login was linked (20261220): a person's codes share chargebacks from that week on
+ALTER TABLE reps ADD COLUMN IF NOT EXISTS login_linked_at TIMESTAMPTZ;
 ALTER TABLE reps ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON reps FROM anon, authenticated;
 GRANT ALL ON reps TO service_role;

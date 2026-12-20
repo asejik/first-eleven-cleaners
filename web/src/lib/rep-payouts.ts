@@ -22,9 +22,11 @@ import { allRows } from '@/lib/supabase/all-rows';
  * or whose chargeback is lost after they were switched off, is flagged to the owner.
  * Chargebacks follow the person, not the code (client 2026-12-20): the codes linked to one login
  * (`reps.login_customer_id`) are one person, so what one code owes comes off that code's
- * commissions first, then off the person's other codes. Once none of their codes is active, the
- * owner can write what's left off (`rep_write_offs`): it stops showing as "to recover" and stays
- * in the history and the CSV as "Written off".
+ * commissions first, then off the person's other codes, from the week the codes were linked
+ * (`login_linked_at`), so linking never changes a week already paid. Once none of their codes is
+ * active, the owner can write off what they still owe now (`rep_write_offs`, always in the
+ * current week, so no paid week changes): it stops showing as "to recover" and stays in the
+ * history and the CSV as "Written off".
  * Server only.
  */
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -298,14 +300,16 @@ interface CodeWeek {
 /**
  * Runs the carry-over through one person's weeks (all their codes, oldest first) and returns each
  * code's figures for `week`. Each week, what a code owes (carried in, plus chargebacks lost that
- * week) comes off its own commission first, then off the person's other codes, in code order.
+ * week) comes off its own commission first, then off the person's other codes, in code order, for
+ * codes linked by then (`sharesFrom`: the payout week each code's login was linked; null: never).
  * A payout never goes below $0; what's left carries over, less anything written off that week.
  */
 function carryOverPerson(
   codes: readonly string[],
   byRep: Map<string, Map<string, WeekFigures>>,
   writeOffs: Map<string, Map<string, number>>,
-  week: string
+  week: string,
+  sharesFrom: Map<string, string | null> = new Map()
 ): Map<string, CodeWeek> {
   const owed = new Map(codes.map((c) => [c, 0]));
   const weeks = new Set<string>([week]);
@@ -330,7 +334,11 @@ function carryOverPerson(
       if (from !== owedOn) forOthers.set(from, round2(forOthers.get(from)! + t));
     };
     for (const c of codes) take(c, c);
-    for (const c of codes) for (const other of codes) if (other !== c) take(other, c);
+    const sharing = (c: string) => {
+      const from = sharesFrom.get(c);
+      return Boolean(from && from <= w);
+    };
+    for (const c of codes) for (const other of codes) if (other !== c && sharing(c) && sharing(other)) take(other, c);
     for (const c of codes) {
       const writtenOff = round2(Math.min(due.get(c)!, writeOffs.get(c)?.get(w) ?? 0));
       owed.set(c, round2(due.get(c)! - writtenOff));
@@ -371,7 +379,7 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
   const to = texasDayStartUtc(addDaysToDate(week, 7));
   const [rates, { data: reps }, conversions, { data: signups }, { data: writeOffRows }] = await Promise.all([
     getRepRates(supabase),
-    supabase.from('reps').select('code, rep_name, kind, territory_id, active, login_customer_id').order('code'),
+    supabase.from('reps').select('code, rep_name, kind, territory_id, active, login_customer_id, login_linked_at').order('code'),
     // Every conversion up to the end of the week: Starting XI and the carry-over count from the very first
     allRows<Conversion>((a, b) =>
       supabase.from('rep_conversions').select('id, customer_id, order_id, rep_code, rep_kind, territory_id, captured_at, refunded_at, charged_back_at').lt('captured_at', to).order('id').range(a, b)
@@ -397,7 +405,8 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
   for (const list of people.values()) {
     const codes = list.map((r) => r.code);
     const person = { codes, active: list.some((r) => r.active !== false) };
-    for (const [code, cw] of carryOverPerson(codes, byRep, writeOffs, week)) figures.set(code, cw);
+    const sharesFrom = new Map(list.map((r) => [r.code, r.login_customer_id && r.login_linked_at ? payoutWeekOf(r.login_linked_at) : null]));
+    for (const [code, cw] of carryOverPerson(codes, byRep, writeOffs, week, sharesFrom)) figures.set(code, cw);
     for (const code of codes) personFor.set(code, person);
   }
 
@@ -439,23 +448,22 @@ export async function chargebackOwed(supabase: AdminClient, code: string, now: D
   return round2(report.rows.filter((r) => person.codes.includes(r.code)).reduce((sum, r) => sum + r.owedAfter, 0));
 }
 
-export type WriteOffResult = { ok: true; amount: number } | { ok: false; reason: 'still_active' | 'nothing_owed' | 'already' | 'future' };
+export type WriteOffResult = { ok: true; amount: number; week: string } | { ok: false; reason: 'still_active' | 'nothing_owed' | 'already' };
 
 /**
- * The owner writes off what a code still owed at the end of `week` (client 2026-12-20). Only once
- * none of the person's codes is active (otherwise their next commissions recover it), never for a
- * week that hasn't started, and once per code per week. The amount is worked out here, never taken
- * from the browser.
+ * The owner writes off what a code still owes now (client 2026-12-20): recorded in the current
+ * payout week, which isn't paid yet, so no paid week changes. Only once none of the person's codes
+ * is active (otherwise their next commissions recover it), and once per code per week. The amount
+ * is worked out here, never taken from the browser.
  */
 export async function writeOffChargebacks(
   supabase: AdminClient,
   code: string,
-  week: string,
   by: string | null,
   note: string | null,
   now: Date = new Date()
 ): Promise<WriteOffResult> {
-  if (week > payoutWeekOf(now)) return { ok: false, reason: 'future' };
+  const week = payoutWeekOf(now);
   if ((await personOf(supabase, code)).anyActive) return { ok: false, reason: 'still_active' };
   const row = (await buildPayoutReport(supabase, week)).rows.find((r) => r.code === code);
   const amount = row?.owedAfter ?? 0;
@@ -465,7 +473,7 @@ export async function writeOffChargebacks(
     if ((error as { code?: string }).code === '23505') return { ok: false, reason: 'already' };
     throw error;
   }
-  return { ok: true, amount };
+  return { ok: true, amount, week };
 }
 
 const csvCell = (v: string | number) => {

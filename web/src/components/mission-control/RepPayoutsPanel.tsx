@@ -38,6 +38,8 @@ interface Row {
   forOtherCodes: number;
   personActive: boolean;
   writtenOff: number;
+  /** Still owed in the current week: what "Written off" would clear */
+  owedNow: number;
 }
 interface Report {
   week: string;
@@ -94,13 +96,13 @@ export function RepPayoutsPanel() {
 
   const writeOff = async (r: Row) => {
     if (!data) return;
-    if (!window.confirm(`Write off ${money(r.owedAfter)} still owed on ${r.code}? It stops showing as "to recover" and stays in the history and the CSV.`)) return;
+    if (!window.confirm(`Write off the ${money(r.owedNow)} ${r.code} still owes? It's recorded this week, stops showing as "to recover", and stays in the history and the CSV.`)) return;
     setBusy(true);
     try {
       const res = await fetch('/api/mission-control/rep-payouts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'write_off', code: r.code, week: data.week }),
+        body: JSON.stringify({ action: 'write_off', code: r.code }),
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || 'Not written off');
@@ -185,7 +187,7 @@ export function RepPayoutsPanel() {
                       {r.owedAfter > 0 && (
                         <div style={{ ...small, color: r.personActive ? '#94a3b8' : '#fca5a5' }}>
                           {r.personActive ? `Still to recover: ${money(r.owedAfter)}` : `Rep switched off: ${money(r.owedAfter)} not recovered`}
-                          {!r.personActive && (
+                          {!r.personActive && r.owedNow > 0 && (
                             <>
                               {' '}
                               <Button variant="outlineLight" size="sm" disabled={busy} onClick={() => writeOff(r)}>

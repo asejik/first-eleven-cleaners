@@ -1413,6 +1413,7 @@ export type Database = {
           created_at: string;
           deactivated_at: string | null;
           login_customer_id: string | null;
+          login_linked_at: string | null;
         };
         Insert: {
           code: string;
@@ -1424,6 +1425,7 @@ export type Database = {
           created_at?: string;
           deactivated_at?: string | null;
           login_customer_id?: string | null;
+          login_linked_at?: string | null;
         };
         Update: {
           code?: string;
@@ -1435,6 +1437,7 @@ export type Database = {
           created_at?: string;
           deactivated_at?: string | null;
           login_customer_id?: string | null;
+          login_linked_at?: string | null;
         };
         Relationships: [
           {

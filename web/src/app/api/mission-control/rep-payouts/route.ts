@@ -11,9 +11,10 @@ import type { Json } from '@/types/database';
 /**
  * The weekly payout report (client 2026-10-14). GET ?week=YYYY-MM-DD (any day in the week;
  * default: the week just ended) returns it per rep code, or as a CSV file with &format=csv.
- * POST saves the rates, or with { action: 'write_off', code, week } writes off what a rep who has
- * left still owed at the end of that week (client 2026-12-20; the amount is worked out on the
- * server). Admin only, audit-logged.
+ * POST saves the rates, or with { action: 'write_off', code } writes off what a rep who has left
+ * still owes now, in the current week (client 2026-12-20; the amount is worked out on the
+ * server). Each row carries `owedNow`, what is still owed in the current week, for the button.
+ * Admin only, audit-logged.
  */
 export const dynamic = 'force-dynamic';
 
@@ -23,15 +24,13 @@ const isSupabaseConfigured = () =>
 const WriteOffSchema = z.object({
   action: z.literal('write_off'),
   code: z.string().min(1).max(40),
-  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   note: z.string().trim().max(300).optional(),
 });
 
 const WRITE_OFF_REFUSED: Record<string, { status: number; error: string }> = {
   still_active: { status: 409, error: 'This rep still has an active code, so their next commissions recover it.' },
   nothing_owed: { status: 409, error: 'Nothing is still to recover for that week.' },
-  already: { status: 409, error: 'That week is already written off for this code.' },
-  future: { status: 400, error: "That week hasn't started yet." },
+  already: { status: 409, error: 'Already written off this week for this code. Anything lost since comes up next week.' },
 };
 
 const RatesSchema = z.object({
@@ -50,7 +49,8 @@ export async function GET(request: Request) {
     if (!isSupabaseConfigured()) {
       return NextResponse.json({ week, weekEnd: week, rates: DEFAULT_REP_RATES, rows: [], total: 0 });
     }
-    const report = await buildPayoutReport(createAdminClient(), week);
+    const supabase = createAdminClient();
+    const report = await buildPayoutReport(supabase, week);
     if (params.get('format') === 'csv') {
       return new NextResponse(payoutReportCsv(report), {
         headers: {
@@ -60,7 +60,11 @@ export async function GET(request: Request) {
         },
       });
     }
-    return NextResponse.json(report);
+    // What each code still owes now (the current week): a write-off is always made there
+    const current = payoutWeekOf(new Date());
+    const now = current === report.week ? report : await buildPayoutReport(supabase, current);
+    const owedNow = new Map(now.rows.map((r) => [r.code, r.owedAfter]));
+    return NextResponse.json({ ...report, rows: report.rows.map((r) => ({ ...r, owedNow: owedNow.get(r.code) ?? 0 })) });
   } catch (err: unknown) {
     return apiError('api/mission-control/rep-payouts', err, 500);
   }
@@ -73,18 +77,17 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     if (body && typeof body === 'object' && (body as { action?: unknown }).action === 'write_off') {
       const asked = WriteOffSchema.safeParse(body);
-      if (!asked.success) return NextResponse.json({ error: 'Choose a rep code and a week.' }, { status: 400 });
+      if (!asked.success) return NextResponse.json({ error: 'Choose a rep code.' }, { status: 400 });
       if (!isSupabaseConfigured()) return NextResponse.json({ error: 'Needs the database connected.' }, { status: 503 });
       const supabase = createAdminClient();
-      const week = payoutWeekOf(`${asked.data.week}T18:00:00Z`);
-      const result = await writeOffChargebacks(supabase, asked.data.code, week, auth.customer?.id ?? null, asked.data.note || null);
+      const result = await writeOffChargebacks(supabase, asked.data.code, auth.customer?.id ?? null, asked.data.note || null);
       if (!result.ok) return NextResponse.json({ error: WRITE_OFF_REFUSED[result.reason].error }, { status: WRITE_OFF_REFUSED[result.reason].status });
       await recordAdminAction(supabase, {
         actor: auth.customer,
         action: 'rep.chargebacks_written_off',
         targetType: 'rep',
         targetId: asked.data.code,
-        details: { week, amount: result.amount, note: asked.data.note || null },
+        details: { week: result.week, amount: result.amount, note: asked.data.note || null },
         ip: getClientIp(request),
       });
       return NextResponse.json({ success: true, amount: result.amount });
