@@ -59,3 +59,13 @@
   text-decoration: underline; font-weight: var(--font-semibold); cursor: pointer; white-space: nowrap;
 }
 .saved { color: var(--color-green-dark); font-size: var(--text-sm); margin: 0; font-weight: var(--font-semibold); }
+
+.consent { display: grid; gap: var(--space-1); border: 1px solid var(--color-gold); border-radius: var(--radius-md); padding: var(--space-3); margin: 0; }
+.consent legend { font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--color-navy); padding: 0 var(--space-1); }
+.consentText { margin: 0; font-size: var(--text-sm); color: var(--color-navy); line-height: 1.45; }
+.bigButton:disabled { opacity: 0.5; cursor: not-allowed; }
+.secondaryButton {
+  min-height: 48px; width: 100%; border: 1px solid var(--color-navy); border-radius: var(--radius-lg);
+  background: var(--color-white); color: var(--color-navy); font-size: var(--text-base); font-weight: var(--font-semibold); cursor: pointer;
+}
+.notice { background: var(--color-white); border: 1px solid var(--color-gold); border-radius: var(--radius-md); padding: var(--space-3); font-size: var(--text-sm); color: var(--color-navy); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }

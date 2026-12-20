@@ -31,7 +31,7 @@ function Progress({ label, done, target }: { label: string; done: number; target
   );
 }
 
-export function FieldToday({ data, waiting, onRecord }: { data: TodayData; waiting: number; onRecord: () => void }) {
+export function FieldToday({ data, waiting, onRecord, onProspect }: { data: TodayData; waiting: number; onRecord: () => void; onProspect: () => void }) {
   const a = data.assignment;
   const t = a?.targets ?? { doors: 0, prospects: 0, bookings: 0 };
   return (
@@ -58,6 +58,9 @@ export function FieldToday({ data, waiting, onRecord }: { data: TodayData; waiti
       {waiting > 0 && <p className={styles.muted}>Plus {waiting} waiting to send.</p>}
       <button type="button" className={styles.bigButton} onClick={onRecord}>
         Record a visit
+      </button>
+      <button type="button" className={styles.secondaryButton} onClick={onProspect}>
+        New prospect
       </button>
     </section>
   );

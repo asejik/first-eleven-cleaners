@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { FieldToday, type TodayData } from '@/components/field/FieldToday';
 import { RecordVisit } from '@/components/field/RecordVisit';
+import { NewProspect, type ProspectStart } from '@/components/field/NewProspect';
 import { QueueStatus } from '@/components/field/QueueStatus';
 import fieldStyles from '@/components/field/field.module.css';
 import { useAuth } from '@/hooks/useAuth';
@@ -133,7 +134,7 @@ function RepDashboard() {
 }
 
 /**
- * The field app (Phase 2, docs/phase-2/screens.md): Today and Record a visit, plus the earnings
+ * The field app (Phase 2, docs/phase-2/screens.md): Today, Record a visit and New prospect, plus the earnings
  * page that was here before. The field tabs show only when the sales switch is open to this
  * associate (/api/field/today answers); a driver with a card code, or anyone while the switch
  * is closed, sees the earnings page alone, as before.
@@ -141,6 +142,7 @@ function RepDashboard() {
 const TABS = [
   { id: 'today', label: 'Today' },
   { id: 'visit', label: 'Record a visit' },
+  { id: 'prospect', label: 'New prospect' },
   { id: 'earnings', label: 'My earnings' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -149,6 +151,12 @@ function FieldApp() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>('today');
+  const [start, setStart] = useState<ProspectStart & { n: number }>({ visitClientId: null, street: '', unit: '', zip: '', n: 0 });
+  const [notices, setNotices] = useState<Array<{ id: string; text: string }>>([]);
+  const openProspect = (from: ProspectStart | null) => {
+    setStart((s) => ({ ...(from ?? { visitClientId: null, street: '', unit: '', zip: '' }), n: s.n + 1 }));
+    setTab('prospect');
+  };
   const today = useQuery<TodayData | null>({
     queryKey: ['field', 'today'],
     queryFn: async () => {
@@ -163,6 +171,15 @@ function FieldApp() {
   const fieldOn = Boolean(today.data);
   const { queue, state } = useFieldQueue(fieldOn ? user?.id : null);
   const waiting = state.items.length;
+
+  // What the server said about a prospect ("Already a First Eleven customer.", for one), whenever it arrives
+  useEffect(() => {
+    if (!queue) return;
+    return queue.onSaved((item, notice) => {
+      if (item.kind !== 'prospect' || !notice) return;
+      setNotices((list) => [...list.slice(-4), { id: item.client_id, text: `${item.label}: ${notice}` }]);
+    });
+  }, [queue]);
 
   // When something finishes sending, the day's progress catches up
   useEffect(() => {
@@ -184,15 +201,24 @@ function FieldApp() {
             role="tab"
             aria-selected={tab === t.id}
             className={`${fieldStyles.tab} ${tab === t.id ? fieldStyles.tabActive : ''}`}
-            onClick={() => setTab(t.id)}
+            onClick={() => (t.id === 'prospect' ? openProspect(null) : setTab(t.id))}
           >
             {t.label}
           </button>
         ))}
       </div>
       <QueueStatus queue={queue} state={state} />
-      {tab === 'today' && today.data && <FieldToday data={today.data} waiting={waiting} onRecord={() => setTab('visit')} />}
-      {tab === 'visit' && <RecordVisit queue={queue} />}
+      {notices.map((n) => (
+        <div key={n.id} className={fieldStyles.notice} role="status">
+          <span>{n.text}</span>
+          <button type="button" className={fieldStyles.linkButton} onClick={() => setNotices((list) => list.filter((x) => x.id !== n.id))}>
+            OK
+          </button>
+        </div>
+      ))}
+      {tab === 'today' && today.data && <FieldToday data={today.data} waiting={waiting} onRecord={() => setTab('visit')} onProspect={() => openProspect(null)} />}
+      {tab === 'visit' && <RecordVisit queue={queue} onProspect={openProspect} />}
+      {tab === 'prospect' && <NewProspect key={start.n} queue={queue} start={start} onDone={() => setTab('visit')} />}
       {tab === 'earnings' && <RepDashboard />}
     </>
   );

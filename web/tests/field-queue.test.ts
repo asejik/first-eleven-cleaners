@@ -287,3 +287,39 @@ describe('The weak-signal queue', () => {
     expect(sent).toEqual([item(1).client_id]);
   });
 });
+
+describe('Prospects in the queue (New prospect, AT-9)', () => {
+  it('visits and prospects go in tap order, and the server’s note for a prospect reaches the screen', async () => {
+    const { storage } = memoryStorage();
+    const sent: string[] = [];
+    const send = async (i: QueueItem): Promise<SendResult> => {
+      sent.push(`${i.kind}:${i.client_id.slice(-1)}`);
+      return i.kind === 'prospect' ? resultFromStatus(200, undefined, 'Already a First Eleven customer.') : resultFromStatus(200);
+    };
+    const queue = new FieldQueue(storage, send, fakeTimers().opts);
+    const notes: string[] = [];
+    queue.onSaved((i, notice) => notes.push(`${i.label}|${notice ?? ''}`));
+    await queue.add(item(1));
+    await queue.add({ ...item(2), kind: 'prospect', label: 'Maria Lopez' });
+    expect(sent).toEqual(['visit:1', 'prospect:2']);
+    expect(notes).toEqual(['1 Elm St: Not home|', 'Maria Lopez|Already a First Eleven customer.']);
+    expect(queue.snapshot.items).toHaveLength(0);
+  });
+
+  it('nothing is reported for an item still waiting, or after sign-out', async () => {
+    const { storage } = memoryStorage();
+    const timers = fakeTimers();
+    let online = false;
+    const queue = new FieldQueue(storage, async () => (online ? { status: 'saved', notice: 'Prospect saved.' } : { status: 'retry' }), timers.opts);
+    const notes: string[] = [];
+    queue.onSaved((_i, n) => notes.push(n ?? ''));
+    await queue.add({ ...item(1), kind: 'prospect' });
+    expect(notes).toEqual([]);
+    online = true;
+    await queue.flush();
+    expect(notes).toEqual(['Prospect saved.']);
+    queue.stop();
+    await queue.add({ ...item(2), kind: 'prospect' });
+    expect(notes).toHaveLength(1);
+  });
+});
