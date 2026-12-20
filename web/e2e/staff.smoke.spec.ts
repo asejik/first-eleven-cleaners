@@ -15,6 +15,32 @@ test.describe('Staff tools', () => {
     await expect(page.getByRole('heading', { name: 'Central Intake Station' })).toBeVisible();
   });
 
+  // Phase 2 field app (mock mode is open to the mock admin; no database, so nothing is planned)
+  test('field app: today, and recording a visit', async ({ page }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('No area planned for you today.')).toBeVisible();
+    await page.getByRole('button', { name: 'Record a visit' }).click();
+    await page.getByLabel('House number and street').fill('1234 Elm St');
+    await page.getByLabel('ZIP').fill('75093');
+    await page.getByRole('button', { name: 'Not home' }).click();
+    await expect(page.getByText('Recorded: 1234 Elm St: Not home')).toBeVisible();
+    await expect(page.getByText(/waiting to send/)).toHaveCount(0);
+    await page.getByRole('tab', { name: 'My earnings' }).click();
+    await expect(page.getByText(/No rep code is linked/)).toBeVisible();
+  });
+
+  test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await expect(page.getByRole('heading', { name: /^Plan for / })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Visits' }).click();
+    await expect(page.getByRole('heading', { name: /^Visits, / })).toBeVisible();
+    await page.getByRole('tab', { name: 'Neighbourhoods' }).click();
+    await expect(page.getByRole('heading', { name: 'Neighbourhoods' })).toBeVisible();
+  });
+
   test('Mission Control board, with no test-SMS control or B2B Accounts tab', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control');
