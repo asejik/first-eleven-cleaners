@@ -1,9 +1,10 @@
 -- Chargebacks written off (client 2026-12-20): "Yes, add the 'Written off' button. Keep the
 -- write-off in the history and the CSV so my records still show it."
 -- When a rep has left (none of their codes is active) with chargebacks not recovered, the owner
--- writes the amount off from the weekly payouts panel. The amount is what was still to recover
--- at the end of that payout week; from then on it no longer shows as "to recover". Rows are
--- never edited: the history keeps them. One per code per week. Server only (service role).
+-- writes the amount off from the weekly payouts panel. It's what the code still owes now,
+-- recorded in the current payout week (never a week already paid); from then on it no longer
+-- shows as "to recover". Rows are never edited: the history keeps them. One per code per week.
+-- Server only (service role).
 -- Chargebacks follow the person (client 2026-12-20): one login's codes share the carry-over,
 -- from the week they were linked (reps.login_linked_at), so linking never changes a paid week.
 -- Codes already linked count from today.
