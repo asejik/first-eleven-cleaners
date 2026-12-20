@@ -6,15 +6,20 @@ import { useAddressCoverage, useCoverage, useDebounced } from '@/hooks/useCovera
 import type { FieldQueue } from '@/lib/field-queue';
 import { addressIsUsable } from '@/lib/field-visits';
 import { VISIT_OUTCOMES, type VisitOutcome } from '@/lib/sales-visits';
+import type { ProspectStart } from './NewProspect';
 import styles from './field.module.css';
 
 /**
  * Record a visit (docs/phase-2/screens.md, AT-2, AT-5): the address, then one tap for the
  * outcome ("Do not knock again" asks for a second tap). The visit goes into the weak-signal
  * queue, so it's kept on the phone until the server has it. The street and ZIP stay filled in
- * for the next door; the house number is the part that changes.
+ * for the next door; the house number is the part that changes. After "Interested", "Call back
+ * later" or "Booked now", the associate can add the person as a prospect, with the address and
+ * the visit filled in.
  */
-export function RecordVisit({ queue }: { queue: FieldQueue | null }) {
+const PROSPECT_OUTCOMES: VisitOutcome[] = ['interested', 'callback', 'booked'];
+
+export function RecordVisit({ queue, onProspect }: { queue: FieldQueue | null; onProspect: (start: ProspectStart) => void }) {
   const coverage = useCoverage();
   const [street, setStreetValue] = useState('');
   const [unit, setUnitValue] = useState('');
@@ -22,6 +27,7 @@ export function RecordVisit({ queue }: { queue: FieldQueue | null }) {
   const [notes, setNotes] = useState('');
   const [confirmDnk, setConfirmDnk] = useState(false);
   const [last, setLast] = useState('');
+  const [prospectStart, setProspectStart] = useState<ProspectStart | null>(null);
   // The address and time of the last tap: a second tap on the same door within a few seconds is ignored
   const lastTap = useRef({ address: '', at: 0 });
 
@@ -91,6 +97,7 @@ export function RecordVisit({ queue }: { queue: FieldQueue | null }) {
       payload: { street: street.trim(), unit: unit.trim() || null, zip: zip5, outcome, notes: notes.trim() || null, recorded_at: new Date().toISOString() },
       queued_at: new Date().toISOString(),
     };
+    setProspectStart(PROSPECT_OUTCOMES.includes(outcome) ? { visitClientId: item.client_id, street: street.trim(), unit: unit.trim(), zip: zip5 } : null);
     // Clear the door-specific fields at once: the associate is already walking to the next one
     setUnitValue('');
     setNotes('');
@@ -163,6 +170,11 @@ export function RecordVisit({ queue }: { queue: FieldQueue | null }) {
         <p className={styles.saved} role="status">
           {last}
         </p>
+      )}
+      {prospectStart && (
+        <button type="button" className={styles.secondaryButton} onClick={() => onProspect(prospectStart)}>
+          Add them as a prospect
+        </button>
       )}
     </section>
   );

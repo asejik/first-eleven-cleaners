@@ -11,7 +11,7 @@
  * This file has no browser or server imports: storage and sending are passed in, so the rules
  * are tested on their own (tests/field-queue.test.ts).
  */
-export type QueueKind = 'visit';
+export type QueueKind = 'visit' | 'prospect';
 
 export interface QueueItem {
   client_id: string;
@@ -36,8 +36,8 @@ export interface QueueStorage {
   save(state: QueueState): Promise<void>;
 }
 
-/** What the server said: saved (or already saved), try again later, or refused for good. */
-export type SendResult = { status: 'saved' } | { status: 'retry'; serverError?: boolean } | { status: 'refused'; reason: string };
+/** What the server said: saved (or already saved, with an optional note for the associate), try again later, or refused for good. */
+export type SendResult = { status: 'saved'; notice?: string } | { status: 'retry'; serverError?: boolean } | { status: 'refused'; reason: string };
 
 export type Sender = (item: QueueItem) => Promise<SendResult>;
 
@@ -47,8 +47,8 @@ export const MAX_SERVER_ERRORS = 6;
 export const retryDelay = (attempt: number) => RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
 
 /** Maps an HTTP answer to a send result. Network errors and timeouts never reach here: they retry. */
-export function resultFromStatus(status: number, error?: string): SendResult {
-  if (status >= 200 && status < 300) return { status: 'saved' };
+export function resultFromStatus(status: number, error?: string, notice?: string): SendResult {
+  if (status >= 200 && status < 300) return notice ? { status: 'saved', notice } : { status: 'saved' };
   // Not allowed or invalid: retrying won't help
   if (status === 400 || status === 403 || status === 409 || status === 422) {
     return { status: 'refused', reason: error || 'The server refused this item.' };
@@ -72,6 +72,7 @@ export class FieldQueue {
   private attempt = 0;
   private timer: unknown = null;
   private listeners = new Set<(s: QueueState) => void>();
+  private savedListeners = new Set<(item: QueueItem, notice: string | undefined) => void>();
   private stopped = false;
   /** Server errors in a row for the item at the front of the queue */
   private serverErrors = { clientId: '', count: 0 };
@@ -94,6 +95,12 @@ export class FieldQueue {
     this.listeners.add(fn);
     fn(this.snapshot);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Told when an item reaches the server, with its note (e.g. "Already a First Eleven customer."). */
+  onSaved(fn: (item: QueueItem, notice: string | undefined) => void): () => void {
+    this.savedListeners.add(fn);
+    return () => this.savedListeners.delete(fn);
   }
 
   private emit() {
@@ -178,6 +185,7 @@ export class FieldQueue {
       this.attempt = 0;
       this.serverErrors = { clientId: '', count: 0 };
       await this.persist();
+      if (result.status === 'saved') for (const fn of this.savedListeners) fn(item, result.notice);
     }
   }
 
@@ -195,5 +203,6 @@ export class FieldQueue {
     if (this.timer) this.clearTimer(this.timer);
     this.timer = null;
     this.listeners.clear();
+    this.savedListeners.clear();
   }
 }

@@ -31,7 +31,7 @@ export async function GET(request: Request) {
         .eq('associate_id', me)
         .eq('assignment_date', date),
       supabase.from('sales_visits').select('outcome').eq('associate_id', me).gte('recorded_at', start).lt('recorded_at', end).limit(1000),
-      supabase.from('prospects').select('id', { count: 'exact', head: true }).eq('owner_id', me).gte('created_at', start).lt('created_at', end),
+      supabase.from('prospects').select('id', { count: 'exact', head: true }).eq('owner_id', me).is('merged_at', null).gte('created_at', start).lt('created_at', end),
     ]);
     for (const r of [plans, visits, prospects]) if (r.error) throw r.error;
 

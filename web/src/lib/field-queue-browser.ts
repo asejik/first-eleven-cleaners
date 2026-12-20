@@ -10,7 +10,7 @@ const DB_NAME = 'fe-field';
 const STORE = 'queues';
 const TIMEOUT_MS = 8_000;
 
-const ENDPOINTS: Record<QueueItem['kind'], string> = { visit: '/api/field/visits' };
+const ENDPOINTS: Record<QueueItem['kind'], string> = { visit: '/api/field/visits', prospect: '/api/field/prospects' };
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -60,7 +60,7 @@ export async function sendQueueItem(item: QueueItem, ownerId: string): Promise<S
       cache: 'no-store',
     });
     const json = await res.json().catch(() => ({}));
-    return resultFromStatus(res.status, json.error);
+    return resultFromStatus(res.status, json.error, typeof json.notice === 'string' ? json.notice : undefined);
   } catch {
     return { status: 'retry' };
   } finally {
@@ -120,7 +120,7 @@ export async function readyToSignOut(): Promise<boolean> {
   if (active) await active.queue.flush().catch(() => undefined);
   const waiting = await waitingCount();
   if (waiting === 0) return true;
-  return window.confirm(`${waiting} ${waiting === 1 ? 'visit hasn’t' : 'visits haven’t'} been sent yet. Sign out anyway?`);
+  return window.confirm(`${waiting} ${waiting === 1 ? 'item hasn’t' : 'items haven’t'} been sent yet (visits or prospects). Sign out anyway?`);
 }
 
 /** On sign-out: nothing from the associate is left on the phone (AT-11). */

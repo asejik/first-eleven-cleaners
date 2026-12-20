@@ -48,12 +48,57 @@ test.describe('Staff tools', () => {
     await expect(page.getByText(/waiting to send/)).toHaveCount(0, { timeout: 20_000 });
   });
 
+  // New prospect (AT-3): after "Interested", the address carries over; consent is ticked per channel
+  test('field app: a prospect added after a visit, with consent', async ({ page }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Record a visit' }).click();
+    await page.getByLabel('House number and street').fill('1250 Elm St');
+    await page.getByLabel('ZIP').fill('75093');
+    await page.getByRole('button', { name: 'Interested', exact: true }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Add them as a prospect' }).click();
+    await expect(page.getByRole('heading', { name: 'New prospect' })).toBeVisible();
+    await expect(page.getByLabel('House number and street')).toHaveValue('1250 Elm St');
+    await page.getByLabel('Name', { exact: true }).fill('Maria Lopez');
+    await page.getByLabel('Mobile').fill('214 555 0101');
+    // Texts are shown but off until the registration covers marketing
+    await expect(page.getByLabel('Text me offers')).toBeDisabled();
+    await page.getByLabel('Call me about First Eleven Cleaners').check();
+    await page.getByRole('button', { name: 'Save prospect' }).click();
+    await expect(page.getByText('Maria Lopez: Prospect saved.')).toBeVisible({ timeout: 15_000 });
+  });
+
+  // Weak signal (AT-9): a visit and a prospect wait together, then both are sent
+  test('field app: a visit and a prospect recorded with no signal are both sent', async ({ page, context }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Record a visit' }).click();
+    await page.request.post('/api/field/visits', { data: {} });
+    await page.request.post('/api/field/prospects', { data: {} });
+    await context.setOffline(true);
+    await page.getByLabel('House number and street').fill('1260 Elm St');
+    await page.getByLabel('ZIP').fill('75093');
+    await page.getByRole('button', { name: 'Call back later' }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Add them as a prospect' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Sam Park');
+    await page.getByLabel('Email', { exact: true }).fill('sam@example.com');
+    await page.getByRole('button', { name: 'Save prospect' }).click();
+    await expect(page.getByText('2 waiting to send.', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await context.setOffline(false);
+    await expect(page.getByText(/waiting to send/)).toHaveCount(0, { timeout: 20_000 });
+  });
+
   test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control/sales');
     await expect(page.getByRole('heading', { name: /^Plan for / })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('tab', { name: 'Visits' }).click();
     await expect(page.getByRole('heading', { name: /^Visits, / })).toBeVisible();
+    await page.getByRole('tab', { name: 'Prospects' }).click();
+    await expect(page.getByRole('heading', { name: 'Prospects' })).toBeVisible();
+    await expect(page.getByText('No prospects yet.')).toBeVisible();
     await page.getByRole('tab', { name: 'Neighbourhoods' }).click();
     await expect(page.getByRole('heading', { name: 'Neighbourhoods' })).toBeVisible();
   });

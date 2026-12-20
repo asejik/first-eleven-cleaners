@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // A small in-memory stand-in for the Supabase query builder, for the Phase 2 sales tests.
 // It supports the calls the sales routes make: select / insert / update / delete / upsert with
-// eq, neq, in, gte, gt, lte, lt, is, not('x','is',null), order, limit, maybeSingle and single.
+// eq, neq, in, gte, gt, lte, lt, ilike, or (ilike clauses), is, not('x','is',null), order, limit, maybeSingle and single.
 // Unique columns (per table) refuse a second row with code 23505, like Postgres.
 // ---------------------------------------------------------------------------
 type Row = Record<string, unknown>;
@@ -82,6 +82,32 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
   }
   lt(col: string, v: string | number) {
     this.filters.push((r) => (r[col] as string | number) < v);
+    return this;
+  }
+  /** Case-insensitive LIKE: % and _ are wildcards unless escaped with a backslash. */
+  ilike(col: string, pattern: string) {
+    let re = '';
+    for (let i = 0; i < pattern.length; i++) {
+      const c = pattern[i];
+      if (c === '\\' && i + 1 < pattern.length) re += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      else if (c === '%') re += '.*';
+      else if (c === '_') re += '.';
+      else re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    const rx = new RegExp(`^${re}$`, 'i');
+    this.filters.push((r) => typeof r[col] === 'string' && rx.test(r[col] as string));
+    return this;
+  }
+  /** PostgREST or(): only `col.ilike."pattern"` clauses, as the prospect search sends them. */
+  or(expr: string) {
+    const parts = expr.split(',').map((c) => {
+      const m = /^(\w+)\.ilike\."?(.*?)"?$/.exec(c);
+      if (!m) throw new Error(`fake-db or(): unsupported clause ${c}`);
+      const probe = new Builder(this.db, this.table);
+      probe.ilike(m[1], m[2]);
+      return (r: Row) => probe.filters.every((fn) => fn(r));
+    });
+    this.filters.push((r) => parts.some((fn) => fn(r)));
     return this;
   }
   is(col: string, v: null) {
