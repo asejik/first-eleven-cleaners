@@ -6,17 +6,19 @@ import { useAuth } from '@/hooks/useAuth';
 import { AssignmentsPlanner } from './AssignmentsPlanner';
 import { NeighbourhoodsPanel } from './NeighbourhoodsPanel';
 import { ProspectsPanel } from './ProspectsPanel';
+import { FollowUpsPanel } from './FollowUpsPanel';
 import { VisitsTodayPanel } from './VisitsTodayPanel';
 
 /**
  * The Sales Command Center (Phase 2, docs/phase-2/screens.md). Built screen by screen: the
- * daily plan, the team's visits, prospects and the neighbourhoods first; follow-ups, materials
+ * daily plan, the team's visits, prospects, follow-ups and the neighbourhoods first; materials
  * and the team board follow.
  */
 const TABS = [
   { id: 'plan', label: 'Assignments' },
   { id: 'visits', label: 'Visits' },
   { id: 'prospects', label: 'Prospects' },
+  { id: 'follow-ups', label: 'Follow-ups' },
   { id: 'areas', label: 'Neighbourhoods' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -66,6 +68,7 @@ function CommandCenter() {
         {tab === 'plan' && <AssignmentsPlanner />}
         {tab === 'visits' && <VisitsTodayPanel />}
         {tab === 'prospects' && <ProspectsPanel />}
+        {tab === 'follow-ups' && <FollowUpsPanel />}
         {tab === 'areas' && <NeighbourhoodsPanel />}
       </div>
     </main>

@@ -90,6 +90,19 @@ test.describe('Staff tools', () => {
     await expect(page.getByText(/waiting to send/)).toHaveCount(0, { timeout: 20_000 });
   });
 
+  // Follow-ups and Prospects (AT-1): reached from Today; mock mode has no data, so both are empty
+  test('field app: follow-ups from Today, and my prospects', async ({ page }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Follow-ups: none due today' }).click();
+    await expect(page.getByRole('heading', { name: 'Follow-ups' })).toBeVisible();
+    await expect(page.getByText('Nothing to follow up in the next two weeks.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('tab', { name: 'Prospects', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'My prospects' })).toBeVisible();
+    await expect(page.getByText('No prospects yet.')).toBeVisible({ timeout: 15_000 });
+  });
+
   test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control/sales');
@@ -99,6 +112,9 @@ test.describe('Staff tools', () => {
     await page.getByRole('tab', { name: 'Prospects' }).click();
     await expect(page.getByRole('heading', { name: 'Prospects' })).toBeVisible();
     await expect(page.getByText('No prospects yet.')).toBeVisible();
+    await page.getByRole('tab', { name: 'Follow-ups' }).click();
+    await expect(page.getByRole('heading', { name: 'Follow-ups' })).toBeVisible();
+    await expect(page.getByText('No follow-ups due in the next two weeks.')).toBeVisible();
     await page.getByRole('tab', { name: 'Neighbourhoods' }).click();
     await expect(page.getByRole('heading', { name: 'Neighbourhoods' })).toBeVisible();
   });

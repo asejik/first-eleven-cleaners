@@ -113,3 +113,45 @@ export function followUpChannels(p: { phone?: string | null; email?: string | nu
   if (p.street) out.push('visit');
   return out;
 }
+
+/** The phone shows follow-ups due up to this many days ahead. */
+export const FOLLOW_UP_WINDOW_DAYS = 14;
+/** "No answer, try again" suggests this many days later. */
+export const RETRY_AFTER_DAYS = 2;
+
+/** What happened on a follow-up (docs/phase-2/screens.md "Follow-ups"). */
+export const FOLLOW_UP_OUTCOMES = [
+  { key: 'reached', label: 'Reached, still interested' },
+  { key: 'booked', label: 'Booked' },
+  { key: 'no_answer', label: 'No answer, try again' },
+  { key: 'not_interested', label: 'Not interested' },
+  { key: 'do_not_contact', label: 'Do not contact' },
+] as const;
+export type FollowUpOutcome = (typeof FOLLOW_UP_OUTCOMES)[number]['key'];
+export const outcomeLabel = (key: string | null | undefined) => FOLLOW_UP_OUTCOMES.find((o) => o.key === key)?.label ?? (key === 'cancelled' ? 'Cancelled' : key ?? '');
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const queued = {
+  client_id: z.string().uuid(),
+  recorded_at: z.string().datetime({ offset: true }).optional(),
+  owner_id: z.string().max(64).optional(),
+};
+
+/** A follow-up's outcome, sent by the weak-signal queue. "No answer" needs the day to try again. */
+export const FollowUpOutcomeSchema = z
+  .object({
+    ...queued,
+    follow_up_id: z.string().uuid(),
+    outcome: z.enum(FOLLOW_UP_OUTCOMES.map((o) => o.key) as [FollowUpOutcome, ...FollowUpOutcome[]]),
+    note: optionalText(500),
+    next_date: isoDay.nullable().optional(),
+  })
+  .refine((o) => o.outcome !== 'no_answer' || Boolean(o.next_date), { message: 'next_date', path: ['next_date'] });
+export type FollowUpOutcomeInput = z.infer<typeof FollowUpOutcomeSchema>;
+
+/** On one of the associate's own prospects: "Do not contact", or a new follow-up. */
+export const ProspectActionSchema = z.discriminatedUnion('action', [
+  z.object({ ...queued, action: z.literal('do_not_contact'), prospect_id: z.string().uuid() }),
+  z.object({ ...queued, action: z.literal('add_follow_up'), prospect_id: z.string().uuid(), date: isoDay, channel: z.enum(['phone', 'email', 'visit']) }),
+]);
+export type ProspectActionInput = z.infer<typeof ProspectActionSchema>;

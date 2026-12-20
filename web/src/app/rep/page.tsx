@@ -7,6 +7,8 @@ import { FieldToday, type TodayData } from '@/components/field/FieldToday';
 import { RecordVisit } from '@/components/field/RecordVisit';
 import { NewProspect, type ProspectStart } from '@/components/field/NewProspect';
 import { QueueStatus } from '@/components/field/QueueStatus';
+import { FollowUps } from '@/components/field/FollowUps';
+import { MyProspects } from '@/components/field/MyProspects';
 import fieldStyles from '@/components/field/field.module.css';
 import { useAuth } from '@/hooks/useAuth';
 import { useFieldQueue } from '@/hooks/useFieldQueue';
@@ -134,7 +136,7 @@ function RepDashboard() {
 }
 
 /**
- * The field app (Phase 2, docs/phase-2/screens.md): Today, Record a visit and New prospect, plus the earnings
+ * The field app (Phase 2, docs/phase-2/screens.md): Today, Record a visit, New prospect, Follow-ups and Prospects, plus the earnings
  * page that was here before. The field tabs show only when the sales switch is open to this
  * associate (/api/field/today answers); a driver with a card code, or anyone while the switch
  * is closed, sees the earnings page alone, as before.
@@ -143,6 +145,8 @@ const TABS = [
   { id: 'today', label: 'Today' },
   { id: 'visit', label: 'Record a visit' },
   { id: 'prospect', label: 'New prospect' },
+  { id: 'follow-ups', label: 'Follow-ups' },
+  { id: 'prospects', label: 'Prospects' },
   { id: 'earnings', label: 'My earnings' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -153,6 +157,11 @@ function FieldApp() {
   const [tab, setTab] = useState<Tab>('today');
   const [start, setStart] = useState<ProspectStart & { n: number }>({ visitClientId: null, street: '', unit: '', zip: '', n: 0 });
   const [notices, setNotices] = useState<Array<{ id: string; text: string }>>([]);
+  const [openProspectId, setOpenProspectId] = useState<string | null>(null);
+  const showProspect = (id: string | null) => {
+    setOpenProspectId(id);
+    setTab('prospects');
+  };
   const openProspect = (from: ProspectStart | null) => {
     setStart((s) => ({ ...(from ?? { visitClientId: null, street: '', unit: '', zip: '' }), n: s.n + 1 }));
     setTab('prospect');
@@ -176,10 +185,12 @@ function FieldApp() {
   useEffect(() => {
     if (!queue) return;
     return queue.onSaved((item, notice) => {
-      if (item.kind !== 'prospect' || !notice) return;
-      setNotices((list) => [...list.slice(-4), { id: item.client_id, text: `${item.label}: ${notice}` }]);
+      // Follow-ups and prospects catch up with what was just saved
+      if (item.kind !== 'visit') void queryClient.invalidateQueries({ queryKey: ['field'] });
+      if (item.kind === 'visit' || !notice) return;
+      setNotices((list) => [...list.slice(-4), { id: item.client_id, text: `${item.label.split(':')[0]}: ${notice}` }]);
     });
-  }, [queue]);
+  }, [queue, queryClient]);
 
   // When something finishes sending, the day's progress catches up
   useEffect(() => {
@@ -201,7 +212,7 @@ function FieldApp() {
             role="tab"
             aria-selected={tab === t.id}
             className={`${fieldStyles.tab} ${tab === t.id ? fieldStyles.tabActive : ''}`}
-            onClick={() => (t.id === 'prospect' ? openProspect(null) : setTab(t.id))}
+            onClick={() => (t.id === 'prospect' ? openProspect(null) : t.id === 'prospects' ? showProspect(null) : setTab(t.id))}
           >
             {t.label}
           </button>
@@ -216,9 +227,13 @@ function FieldApp() {
           </button>
         </div>
       ))}
-      {tab === 'today' && today.data && <FieldToday data={today.data} waiting={waiting} onRecord={() => setTab('visit')} onProspect={() => openProspect(null)} />}
+      {tab === 'today' && today.data && (
+        <FieldToday data={today.data} waiting={waiting} onRecord={() => setTab('visit')} onProspect={() => openProspect(null)} onFollowUps={() => setTab('follow-ups')} />
+      )}
       {tab === 'visit' && <RecordVisit queue={queue} onProspect={openProspect} />}
       {tab === 'prospect' && <NewProspect key={start.n} queue={queue} start={start} onDone={() => setTab('visit')} />}
+      {tab === 'follow-ups' && <FollowUps queue={queue} state={state} onOpenProspect={(id) => showProspect(id)} />}
+      {tab === 'prospects' && <MyProspects queue={queue} state={state} openId={openProspectId} onOpen={setOpenProspectId} />}
       {tab === 'earnings' && <RepDashboard />}
     </>
   );

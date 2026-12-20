@@ -16,6 +16,8 @@ export interface TodayData {
     targets: { doors: number; prospects: number; bookings: number };
   } | null;
   progress: { doors: number; prospects: number; bookings: number };
+  /** Follow-ups due today or overdue */
+  followUpsDue?: number;
 }
 
 function Progress({ label, done, target }: { label: string; done: number; target: number }) {
@@ -31,7 +33,20 @@ function Progress({ label, done, target }: { label: string; done: number; target
   );
 }
 
-export function FieldToday({ data, waiting, onRecord, onProspect }: { data: TodayData; waiting: number; onRecord: () => void; onProspect: () => void }) {
+export function FieldToday({
+  data,
+  waiting,
+  onRecord,
+  onProspect,
+  onFollowUps,
+}: {
+  data: TodayData;
+  waiting: number;
+  onRecord: () => void;
+  onProspect: () => void;
+  onFollowUps: () => void;
+}) {
+  const due = data.followUpsDue ?? 0;
   const a = data.assignment;
   const t = a?.targets ?? { doors: 0, prospects: 0, bookings: 0 };
   return (
@@ -61,6 +76,9 @@ export function FieldToday({ data, waiting, onRecord, onProspect }: { data: Toda
       </button>
       <button type="button" className={styles.secondaryButton} onClick={onProspect}>
         New prospect
+      </button>
+      <button type="button" className={styles.secondaryButton} onClick={onFollowUps}>
+        {due > 0 ? `Follow-ups due today: ${due}` : 'Follow-ups: none due today'}
       </button>
     </section>
   );

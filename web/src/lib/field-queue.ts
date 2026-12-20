@@ -11,7 +11,7 @@
  * This file has no browser or server imports: storage and sending are passed in, so the rules
  * are tested on their own (tests/field-queue.test.ts).
  */
-export type QueueKind = 'visit' | 'prospect';
+export type QueueKind = 'visit' | 'prospect' | 'follow_up' | 'prospect_action';
 
 export interface QueueItem {
   client_id: string;
