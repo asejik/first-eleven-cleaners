@@ -4,12 +4,13 @@
 // =================================================================
 
 // v2: stop caching private pages; activating v2 deletes v1 caches that may hold them (PR-28)
-const CACHE_NAME = 'f11-cleaners-v2';
+// v3: the field app (/rep, Phase 2) joins the private pages; v3 clears any copy v2 kept
+const CACHE_NAME = 'f11-cleaners-v3';
 
 // Pages with personal or staff data: always from the network, never stored on the device
 const PRIVATE_PATH_PREFIXES = [
   '/dashboard', '/track', '/claim', '/mission-control', '/staff', '/driver',
-  '/portal', '/admin', '/auth', '/reset-password',
+  '/portal', '/admin', '/auth', '/reset-password', '/rep',
 ];
 const isPrivatePath = (pathname) =>
   PRIVATE_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + '/'));

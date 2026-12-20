@@ -60,7 +60,7 @@ async function runServiceWorkerFetch(pathname: string, mode: 'navigate' | 'no-co
 
 describe('Service worker caching (PR-28)', () => {
   it('never stores private pages in the offline cache', async () => {
-    for (const path of ['/dashboard', '/dashboard/orders/abc', '/track/11111111-2222-3333-4444-555555555555', '/mission-control', '/staff/driver', '/claim/x']) {
+    for (const path of ['/dashboard', '/dashboard/orders/abc', '/track/11111111-2222-3333-4444-555555555555', '/mission-control', '/staff/driver', '/claim/x', '/rep']) {
       const put = await runServiceWorkerFetch(path);
       expect(put, path).not.toHaveBeenCalled();
     }
@@ -72,7 +72,10 @@ describe('Service worker caching (PR-28)', () => {
   });
 
   it('uses a new cache version so previously cached private pages are cleared', () => {
-    expect(readFileSync(join(PUBLIC, 'sw.js'), 'utf8')).not.toContain("'f11-cleaners-v1'");
+    const sw = readFileSync(join(PUBLIC, 'sw.js'), 'utf8');
+    expect(sw).not.toContain("'f11-cleaners-v1'");
+    // v3 (Phase 2): clears any copy of the field app (/rep) that v2 kept
+    expect(sw).not.toContain("'f11-cleaners-v2'");
   });
 });
 
