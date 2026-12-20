@@ -10,7 +10,9 @@ import { useUIStore } from '@/stores/ui-store';
  * Verified first orders are counted when the card is charged; one fully refunded in the same
  * week drops off. Field reps: per order plus the Starting XI bonus; drivers: per conversion.
  * A chargeback lost in a later week takes that commission back (2026-12-18); a payout never goes
- * below $0, so what's left carries over to the rep's next commissions (2026-12-19).
+ * below $0, so what's left carries over to the rep's next commissions (2026-12-19). Chargebacks
+ * follow the person, not the code, and once a rep has left the owner can write off what's left;
+ * the write-off stays in the history and the CSV (2026-12-20).
  */
 interface Rates {
   fieldPerOrder: number;
@@ -32,6 +34,12 @@ interface Row {
   owedAfter: number;
   amount: number;
   active: boolean;
+  otherCodes: string[];
+  forOtherCodes: number;
+  personActive: boolean;
+  writtenOff: number;
+  /** Still owed in the current week: what "Written off" would clear */
+  owedNow: number;
 }
 interface Report {
   week: string;
@@ -81,6 +89,27 @@ export function RepPayoutsPanel() {
       await queryClient.invalidateQueries({ queryKey: ['rep-payouts'] });
     } catch (err) {
       addToast({ type: 'error', title: 'Not saved', message: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const writeOff = async (r: Row) => {
+    if (!data) return;
+    if (!window.confirm(`Write off the ${money(r.owedNow)} ${r.code} still owes? It's recorded this week, stops showing as "to recover", and stays in the history and the CSV.`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/mission-control/rep-payouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'write_off', code: r.code }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || 'Not written off');
+      addToast({ type: 'success', title: `Written off: ${money(result.amount)} on ${r.code}` });
+      await queryClient.invalidateQueries({ queryKey: ['rep-payouts'] });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Not written off', message: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -138,6 +167,7 @@ export function RepPayoutsPanel() {
                   <tr key={r.code}>
                     <td style={cell}>
                       <strong>{r.code}</strong> <span style={{ color: '#94a3b8' }}>{r.repName}</span>
+                      {r.otherCodes.length > 0 && <div style={small}>Same person as {r.otherCodes.join(', ')}</div>}
                     </td>
                     <td style={cell}>{r.kind === 'driver' ? 'Driver' : 'Field rep'}</td>
                     <td style={cell}>{r.signups}</td>
@@ -150,11 +180,21 @@ export function RepPayoutsPanel() {
                       {r.adjustment > 0 && (
                         <div style={small}>
                           Earned {money(r.earned)}, chargeback adjustment −{money(r.adjustment)}
+                          {r.forOtherCodes > 0 && ` (${money(r.forOtherCodes)} of it owed on ${r.otherCodes.join(', ')})`}
                         </div>
                       )}
+                      {r.writtenOff > 0 && <div style={small}>Written off: {money(r.writtenOff)}</div>}
                       {r.owedAfter > 0 && (
-                        <div style={{ ...small, color: r.active ? '#94a3b8' : '#fca5a5' }}>
-                          {r.active ? `Still to recover: ${money(r.owedAfter)}` : `Rep switched off: ${money(r.owedAfter)} not recovered, to write off`}
+                        <div style={{ ...small, color: r.personActive ? '#94a3b8' : '#fca5a5' }}>
+                          {r.personActive ? `Still to recover: ${money(r.owedAfter)}` : `Rep switched off: ${money(r.owedAfter)} not recovered`}
+                          {!r.personActive && r.owedNow > 0 && (
+                            <>
+                              {' '}
+                              <Button variant="outlineLight" size="sm" disabled={busy} onClick={() => writeOff(r)}>
+                                Written off
+                              </Button>
+                            </>
+                          )}
                         </div>
                       )}
                     </td>
@@ -179,7 +219,7 @@ export function RepPayoutsPanel() {
             )}
           </p>
           <p style={small}>
-            Verified means the card was charged, not just booked. An order fully refunded or charged back in the same week drops off; a chargeback lost in a later week takes its commission back. A payout never goes below $0: what can&apos;t be taken back that week comes off the rep&apos;s next commissions. Starting XI is the first 11 verified first orders on a field rep&apos;s code in each territory.
+            Verified means the card was charged, not just booked. An order fully refunded or charged back in the same week drops off; a chargeback lost in a later week takes its commission back. A payout never goes below $0: what can&apos;t be taken back that week comes off the rep&apos;s next commissions, from any of their codes. Once a rep has left, &ldquo;Written off&rdquo; clears what&apos;s left; it stays in the history and the spreadsheet. Starting XI is the first 11 verified first orders on a field rep&apos;s code in each territory.
           </p>
         </div>
       )}

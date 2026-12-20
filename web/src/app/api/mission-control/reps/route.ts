@@ -7,7 +7,7 @@ import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api-errors';
 import { reportError } from '@/lib/error-reporting';
-import { chargebackOwed } from '@/lib/rep-payouts';
+import { chargebackOwed, personOf } from '@/lib/rep-payouts';
 
 /**
  * Field reps (client 2026-10-14): the owner's list of rep codes, TERRITORY-WAVE-REP (e.g.
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
         }
         loginId = login.id;
       }
-      const { data: linked } = await supabase.from('reps').update({ login_customer_id: loginId }).eq('code', code).select('code');
+      const { data: linked } = await supabase.from('reps').update({ login_customer_id: loginId, login_linked_at: loginId ? new Date().toISOString() : null }).eq('code', code).select('code');
       if (!linked || linked.length === 0) return NextResponse.json({ error: 'No rep has that code.' }, { status: 404 });
       await recordAdminAction(supabase, {
         actor: auth.customer,
@@ -113,7 +113,9 @@ export async function POST(request: Request) {
     if (!changed || changed.length === 0) return NextResponse.json({ error: 'No rep has that code.' }, { status: 404 });
     // A rep switched off with chargebacks not yet recovered (client 2026-12-19): flag it to the owner
     let owed = 0;
-    if (body.action === 'set_active' && !body.active) {
+    // Chargebacks follow the person (client 2026-12-20): with another code still active, it keeps recovering
+    const stillActive = body.action === 'set_active' && !body.active ? await personOf(supabase, code).then((p) => p.anyActive, () => false) : false;
+    if (body.action === 'set_active' && !body.active && !stillActive) {
       owed = await chargebackOwed(supabase, code).catch((err) => {
         reportError('api/mission-control/reps', err, { alert: true, details: `${code} switched off: chargebacks still owed could not be checked` });
         return 0;

@@ -1413,6 +1413,7 @@ export type Database = {
           created_at: string;
           deactivated_at: string | null;
           login_customer_id: string | null;
+          login_linked_at: string | null;
         };
         Insert: {
           code: string;
@@ -1424,6 +1425,7 @@ export type Database = {
           created_at?: string;
           deactivated_at?: string | null;
           login_customer_id?: string | null;
+          login_linked_at?: string | null;
         };
         Update: {
           code?: string;
@@ -1435,6 +1437,7 @@ export type Database = {
           created_at?: string;
           deactivated_at?: string | null;
           login_customer_id?: string | null;
+          login_linked_at?: string | null;
         };
         Relationships: [
           {
@@ -1551,6 +1554,36 @@ export type Database = {
           captured_at?: string;
           refunded_at?: string | null;
           charged_back_at?: string | null;
+        };
+        Relationships: [];
+      };
+      rep_write_offs: {
+        Row: {
+          id: string;
+          rep_code: string;
+          week: string;
+          amount: number;
+          note: string | null;
+          written_off_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          rep_code: string;
+          week: string;
+          amount: number;
+          note?: string | null;
+          written_off_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          rep_code?: string;
+          week?: string;
+          amount?: number;
+          note?: string | null;
+          written_off_by?: string | null;
+          created_at?: string;
         };
         Relationships: [];
       };
