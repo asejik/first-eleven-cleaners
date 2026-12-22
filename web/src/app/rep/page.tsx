@@ -8,7 +8,7 @@ import { RecordVisit } from '@/components/field/RecordVisit';
 import { NewProspect, type ProspectStart } from '@/components/field/NewProspect';
 import { QueueStatus } from '@/components/field/QueueStatus';
 import { FollowUps } from '@/components/field/FollowUps';
-import { HandOut } from '@/components/field/HandOut';
+import { HandOut, type HandOutProspect } from '@/components/field/HandOut';
 import { STARTER_BAG_ID } from '@/lib/sales-materials';
 import { MyProspects } from '@/components/field/MyProspects';
 import fieldStyles from '@/components/field/field.module.css';
@@ -161,9 +161,9 @@ function FieldApp() {
   const [start, setStart] = useState<ProspectStart & { n: number }>({ visitClientId: null, street: '', unit: '', zip: '', n: 0 });
   const [notices, setNotices] = useState<Array<{ id: string; text: string }>>([]);
   const [openProspectId, setOpenProspectId] = useState<string | null>(null);
-  const [handOutFor, setHandOutFor] = useState<string | null>(null);
-  const openHandOut = (prospectId: string | null) => {
-    setHandOutFor(prospectId);
+  const [handOutFor, setHandOutFor] = useState<HandOutProspect | null>(null);
+  const openHandOut = (prospect: HandOutProspect | null) => {
+    setHandOutFor(prospect);
     setTab('hand-out');
   };
   const showProspect = (id: string | null) => {
@@ -243,7 +243,7 @@ function FieldApp() {
       {tab === 'prospect' && <NewProspect key={start.n} queue={queue} start={start} onDone={() => setTab('visit')} />}
       {tab === 'follow-ups' && <FollowUps queue={queue} state={state} onOpenProspect={(id) => showProspect(id)} />}
       {tab === 'prospects' && <MyProspects queue={queue} state={state} openId={openProspectId} onOpen={setOpenProspectId} onHandOut={materials.length ? openHandOut : undefined} />}
-      {tab === 'hand-out' && <HandOut key={handOutFor ?? ''} queue={queue} state={state} materials={materials} prospectId={handOutFor} />}
+      {tab === 'hand-out' && <HandOut key={handOutFor?.id ?? ''} queue={queue} state={state} materials={materials} prospect={handOutFor} />}
       {tab === 'earnings' && <RepDashboard />}
     </>
   );

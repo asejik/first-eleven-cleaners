@@ -10,21 +10,17 @@ export function useDoNotKnock(a: { street: string; unit: string; zip: string }) 
   const ready = a.zip.length === 5 && addressIsUsable(a);
   const address = ready ? JSON.stringify({ street: a.street.trim(), unit: a.unit.trim(), zip: a.zip }) : '';
   const key = useDebounced(address, 500);
-  const { data: check } = useQuery<{ key: string; doNotKnock: boolean; unknown?: boolean }>({
+  const { data: doNotKnock, isError } = useQuery<boolean>({
     queryKey: ['field', 'address-check', key],
     queryFn: async () => {
-      try {
-        const res = await fetch('/api/field/address-check', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: key,
-          signal: AbortSignal.timeout(5_000),
-        });
-        if (!res.ok) return { key, doNotKnock: false, unknown: true };
-        return { key, doNotKnock: Boolean((await res.json()).doNotKnock) };
-      } catch {
-        return { key, doNotKnock: false, unknown: true };
-      }
+      const res = await fetch('/api/field/address-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: key,
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) throw new Error('Could not check the address.');
+      return Boolean((await res.json()).doNotKnock);
     },
     enabled: Boolean(key),
     staleTime: 60_000,
@@ -34,6 +30,8 @@ export function useDoNotKnock(a: { street: string; unit: string; zip: string }) 
     networkMode: 'always',
   });
   // Only the answer for the address on screen counts; until it's in, the buttons wait
-  const current = check && check.key === address ? check : null;
-  return { ready, address, checking: ready && !current, doNotKnock: Boolean(current?.doNotKnock), unknown: Boolean(current?.unknown) };
+  const current = ready && key === address;
+  // A re-check that fails keeps the earlier answer: a known "Do not knock" stays blocked
+  const unknown = current && doNotKnock === undefined && isError;
+  return { ready, address, checking: ready && !unknown && !(current && doNotKnock !== undefined), doNotKnock: current && doNotKnock === true, unknown };
 }

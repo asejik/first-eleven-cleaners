@@ -115,10 +115,12 @@ test.describe('Staff tools', () => {
     await context.setOffline(true);
     await page.getByLabel('House number and street').fill('1270 Elm St');
     await page.getByLabel('ZIP').fill('75093');
-    await page.getByRole('button', { name: 'Hand out' }).click({ timeout: 15_000 });
-    await expect(page.getByText('Handed out: 1270 Elm St: Starter bag')).toBeVisible();
+    await page.getByLabel('How many').fill('3');
+    // A double tap is one hand-out of 3
+    await page.getByRole('button', { name: 'Hand out' }).dblclick({ timeout: 15_000 });
+    await expect(page.getByText('Handed out: 1270 Elm St: 3 × Starter bag')).toBeVisible();
     await expect(page.getByText('1 waiting to send.', { exact: false })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('On hand: -1')).toBeVisible();
+    await expect(page.getByText('On hand: -3')).toBeVisible();
     await context.setOffline(false);
     await expect(page.getByText(/waiting to send/)).toHaveCount(0, { timeout: 20_000 });
   });

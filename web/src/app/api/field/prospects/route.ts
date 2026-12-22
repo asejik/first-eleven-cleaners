@@ -310,7 +310,7 @@ export async function GET(request: Request) {
     const q = safeSearch((params.get('q') || '').slice(0, 100));
     let query = supabase
       .from('prospects')
-      .select('id, full_name, stage, street, unit, zip, created_at')
+      .select('id, full_name, stage, phone, email, street, unit, zip, home_key, created_at')
       .eq('owner_id', me)
       .is('merged_at', null)
       .order('created_at', { ascending: false })
@@ -326,6 +326,7 @@ export async function GET(request: Request) {
     if (error) throw error;
     const rows = data || [];
     const ids = rows.map((p) => p.id);
+    const suppressedRows = await suppressedIds(supabase, rows);
     const next = new Map<string, { due_at: string; channel: string }>();
     for (let i = 0; i < ids.length; i += 100) {
       const { data: f, error: fErr } = await supabase
@@ -341,7 +342,17 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({
       limited: rows.length === LIST_LIMIT,
-      prospects: rows.map((p) => ({ ...p, next_follow_up: next.get(p.id) ?? null })),
+      prospects: rows.map((p) => ({
+        id: p.id,
+        full_name: p.full_name,
+        stage: p.stage,
+        street: p.street,
+        unit: p.unit,
+        zip: p.zip,
+        created_at: p.created_at,
+        do_not_contact: p.stage === 'do_not_contact' || suppressedRows.has(p.id),
+        next_follow_up: next.get(p.id) ?? null,
+      })),
     });
   } catch (err: unknown) {
     return apiError('api/field/prospects', err, 500);

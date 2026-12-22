@@ -39,6 +39,17 @@ interface IssueRow {
   recorded_at: string;
 }
 
+/** Rows by id, 100 at a time so the request's address stays short. */
+async function byIds<T>(ids: string[], read: (part: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await read(ids.slice(i, i + 100));
+    if (error) throw error;
+    out.push(...(data ?? []));
+  }
+  return out;
+}
+
 /** Quantities per item for each key (associate or area), biggest first. */
 function totals(rows: IssueRow[], keyOf: (r: IssueRow) => string, nameOf: (key: string) => string) {
   const out = new Map<string, Record<string, number>>();
@@ -98,15 +109,12 @@ export async function GET(request: Request) {
     // "Where" comes from the visit or the prospect, unless the hand-out has its own address
     const listed = issues.slice(0, LISTED);
     const ids = (key: 'prospect_id' | 'visit_id') => [...new Set(listed.map((i) => i[key]).filter((id): id is string => Boolean(id)))];
-    const none = Promise.resolve({ data: [], error: null });
     const [prospects, visits] = await Promise.all([
-      ids('prospect_id').length ? supabase.from('prospects').select('id, full_name, street, unit, zip').in('id', ids('prospect_id')) : none,
-      ids('visit_id').length ? supabase.from('sales_visits').select('id, street, unit, zip').in('id', ids('visit_id')) : none,
+      byIds(ids('prospect_id'), (part) => supabase.from('prospects').select('id, full_name, street, unit, zip').in('id', part)),
+      byIds(ids('visit_id'), (part) => supabase.from('sales_visits').select('id, street, unit, zip').in('id', part)),
     ]);
-    if (prospects.error) throw prospects.error;
-    if (visits.error) throw visits.error;
-    const prospectOf = new Map((prospects.data || []).map((p) => [p.id, p]));
-    const visitOf = new Map((visits.data || []).map((v) => [v.id, v]));
+    const prospectOf = new Map(prospects.map((p) => [p.id, p]));
+    const visitOf = new Map(visits.map((v) => [v.id, v]));
 
     return NextResponse.json({
       ...shape,

@@ -32,17 +32,20 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
   // The address and time of the last tap: a second tap on the same door within a few seconds is ignored
   const lastTap = useRef({ address: '', at: 0 });
 
-  // A new address starts fresh: "Do not knock again" has to be confirmed at this door
+  // A new address starts fresh: the bag is ticked, and "Do not knock again" confirmed, at this door
   const setStreet = (v: string) => {
     setStreetValue(v);
+    setBag(false);
     setConfirmDnk(false);
   };
   const setUnit = (v: string) => {
     setUnitValue(v);
+    setBag(false);
     setConfirmDnk(false);
   };
   const setZip = (v: string) => {
     setZipValue(v);
+    setBag(false);
     setConfirmDnk(false);
   };
 
@@ -60,12 +63,13 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
     if (lastTap.current.address === address && now - lastTap.current.at < 4_000) return;
     lastTap.current = { address, at: now };
     const label = VISIT_OUTCOMES.find((o) => o.key === outcome)?.label ?? outcome;
+    const gaveBag = hasStarterBag && bag;
     const where = [street.trim(), unit.trim()].filter(Boolean).join(', ');
     const item = {
       client_id: crypto.randomUUID(),
       kind: 'visit' as const,
-      label: `${where}: ${label}${bag ? ', starter bag' : ''}`,
-      payload: { street: street.trim(), unit: unit.trim() || null, zip: zip5, outcome, notes: notes.trim() || null, starter_bag: bag, recorded_at: new Date().toISOString() },
+      label: `${where}: ${label}${gaveBag ? ', starter bag' : ''}`,
+      payload: { street: street.trim(), unit: unit.trim() || null, zip: zip5, outcome, notes: notes.trim() || null, starter_bag: gaveBag, recorded_at: new Date().toISOString() },
       queued_at: new Date().toISOString(),
     };
     setProspectStart(PROSPECT_OUTCOMES.includes(outcome) ? { visitClientId: item.client_id, street: street.trim(), unit: unit.trim(), zip: zip5 } : null);

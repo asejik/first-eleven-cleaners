@@ -8,6 +8,7 @@ import { FOLLOW_UP_MAX_DAYS, interestLabel, outcomeLabel, stageLabel, type Follo
 import { formatDeliveryDate } from '@/lib/order-progress';
 import { addDaysToDate, texasDate } from '@/lib/texas-time';
 import { channelLabel } from './FollowUps';
+import type { HandOutProspect } from './HandOut';
 import styles from './field.module.css';
 
 /**
@@ -49,7 +50,7 @@ const outcomeText = (o: string | null) => {
   return i < 0 ? outcomeLabel(o) : `${outcomeLabel(o.slice(0, i))}: ${o.slice(i + 2)}`;
 };
 
-function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; queue: FieldQueue | null; state: QueueState; onBack: () => void; onHandOut?: (prospectId: string) => void }) {
+function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; queue: FieldQueue | null; state: QueueState; onBack: () => void; onHandOut?: (prospect: HandOutProspect) => void }) {
   const [date, setDate] = useState('');
   const [channel, setChannel] = useState<FollowUpChannel | ''>('');
   const [confirmDnc, setConfirmDnc] = useState(false);
@@ -156,7 +157,7 @@ function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; q
         ))}
 
       {onHandOut && !p.do_not_contact && !dncPending && (
-        <button type="button" className={styles.secondaryButton} onClick={() => onHandOut(id)}>
+        <button type="button" className={styles.secondaryButton} onClick={() => onHandOut(p)}>
           Hand out a starter bag
         </button>
       )}
@@ -212,7 +213,7 @@ function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; q
   );
 }
 
-export function MyProspects({ queue, state, openId, onOpen, onHandOut }: { queue: FieldQueue | null; state: QueueState; openId: string | null; onOpen: (id: string | null) => void; onHandOut?: (prospectId: string) => void }) {
+export function MyProspects({ queue, state, openId, onOpen, onHandOut }: { queue: FieldQueue | null; state: QueueState; openId: string | null; onOpen: (id: string | null) => void; onHandOut?: (prospect: HandOutProspect) => void }) {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 400);
   const { data, isLoading, error } = useQuery<{ prospects: ListRow[]; limited: boolean }>({
