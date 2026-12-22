@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
-import { CONSENT_VERSION, FOLLOW_UP_MAX_DAYS, ProspectSchema, followUpChannels, type ProspectInput } from '@/lib/sales-prospects';
+import { CONSENT_VERSION, ProspectSchema, followUpChannels, type ProspectInput } from '@/lib/sales-prospects';
+import { currentConsent, scheduleFollowUp, suppressedIds } from '@/lib/sales-contact';
 import { isUsableHomeKey, visitTime } from '@/lib/field-visits';
 import { getSalesSwitch } from '@/lib/sales-switch';
 import { homeKey } from '@/lib/home-key';
 import { toE164 } from '@/lib/phone';
-import { addDaysToDate, texasDate, texasDayStartUtc } from '@/lib/texas-time';
+import { texasDate } from '@/lib/texas-time';
 import { apiError } from '@/lib/api-errors';
 
 /**
@@ -94,19 +95,6 @@ async function suppressed(supabase: Admin, phone: string | null, email: string |
   return (data || []).some((s) => values.some((v) => v.kind === s.kind && v.value === s.value));
 }
 
-/** The newest consent for a channel (consent_records rows are only ever added). */
-async function hasConsent(supabase: Admin, prospectId: string, channel: 'phone' | 'email'): Promise<boolean> {
-  const { data, error } = await supabase
-    .from('consent_records')
-    .select('granted, created_at')
-    .eq('prospect_id', prospectId)
-    .eq('channel', channel)
-    .order('created_at', { ascending: false })
-    .limit(1);
-  if (error) throw error;
-  return data?.[0]?.granted === true;
-}
-
 /**
  * The consent records for one save: one per channel the person can be reached on, ticked or not.
  * Added to the associate's own prospect, only the ticks: an unticked box on a second visit doesn't
@@ -158,8 +146,6 @@ async function fillMerged(supabase: Admin, row: Saved, input: ProspectInput, pho
  */
 async function finish(supabase: Admin, row: Saved, input: ProspectInput, me: string): Promise<string | null> {
   const target = targetOf(row);
-  let note: string | null = null;
-
   if (input.visit_client_id) {
     const { error } = await supabase.from('sales_visits').update({ prospect_id: target }).eq('client_id', input.visit_client_id).eq('associate_id', me).is('prospect_id', null);
     if (error) throw error;
@@ -167,32 +153,8 @@ async function finish(supabase: Admin, row: Saved, input: ProspectInput, me: str
 
   const wanted = input.follow_up;
   if (!wanted) return null;
-  const { data: prospect, error: readErr } = await supabase.from('prospects').select('id, stage, phone, email, street, home_key').eq('id', target).maybeSingle();
-  if (readErr) throw readErr;
-  if (!prospect) return null;
-  // An existing customer is followed up as a customer, not by the field team
-  if (prospect.stage === 'customer') return null;
   // Against the day it was saved on the phone, so a follow-up queued offline still counts
-  const today = texasDate(visitTime(input.recorded_at));
-  if (wanted.date < today || wanted.date > addDaysToDate(today, FOLLOW_UP_MAX_DAYS)) {
-    note = `No follow-up set: choose a day in the next ${FOLLOW_UP_MAX_DAYS} days.`;
-  } else if (prospect.stage === 'do_not_contact' || (await suppressed(supabase, prospect.phone, prospect.email, prospect.home_key))) {
-    note = 'No follow-up set: this person is not to be contacted.';
-  } else if (wanted.channel === 'visit' ? !prospect.street : !(prospect[wanted.channel] && (await hasConsent(supabase, target, wanted.channel)))) {
-    note = wanted.channel === 'visit' ? 'No follow-up set: there’s no address for a visit.' : 'No follow-up set: they didn’t agree to that.';
-  }
-  if (note) return note;
-
-  // 9 AM Dallas on the chosen day; the phone's client_id makes it once only
-  const dueAt = new Date(Date.parse(texasDayStartUtc(wanted.date)) + 9 * 3_600_000).toISOString();
-  const { error } = await supabase.from('follow_ups').insert({ client_id: input.client_id, prospect_id: target, owner_id: me, due_at: dueAt, channel: wanted.channel, status: 'open' });
-  if (error && error.code !== '23505') throw error;
-  // Also on a re-send (23505: this client_id's follow-up is there), in case the stage didn't move
-  if (prospect.stage === 'new' || prospect.stage === 'contacted') {
-    const { error: stageErr } = await supabase.from('prospects').update({ stage: 'follow_up', updated_at: new Date().toISOString() }).eq('id', target);
-    if (stageErr) throw stageErr;
-  }
-  return null;
+  return scheduleFollowUp(supabase, { clientId: input.client_id, prospectId: target, ownerId: me, date: wanted.date, channel: wanted.channel, today: texasDate(visitTime(input.recorded_at)) });
 }
 
 async function alreadySaved(supabase: Admin, input: ProspectInput, me: string, phone: string | null, key: string | null) {
@@ -295,6 +257,92 @@ export async function POST(request: Request) {
 
     const note = await finish(supabase, row, input, me);
     return NextResponse.json({ saved: true, id: row.merged_at ? undefined : row.id, notice: noticeFor(row, note) });
+  } catch (err: unknown) {
+    return apiError('api/field/prospects', err, 500);
+  }
+}
+
+/**
+ * GET: the associate's own prospects (screens.md "Prospects"), never anyone else's (AT-12).
+ * With ?id=, one of them with its consent per channel and its follow-ups; with ?q=, a search by
+ * name, phone, email or street (run in the database, so older ones are found too).
+ */
+const safeSearch = (q: string) => q.replace(/[^\p{L}\p{N} @.'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+const LIST_LIMIT = 200;
+
+export async function GET(request: Request) {
+  try {
+    const guard = await salesGuard(request, FIELD_ROLES, { bucket: 'field-prospects-get' });
+    if (guard.error) return guard.error;
+    const params = new URL(request.url).searchParams;
+    const id = params.get('id');
+    if (!isSalesDbConfigured()) return id ? NextResponse.json({ error: 'Not found.' }, { status: 404 }) : NextResponse.json({ prospects: [], limited: false });
+    const supabase = createAdminClient();
+    const me = guard.caller.id;
+
+    if (id) {
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+      const { data: p, error } = await supabase
+        .from('prospects')
+        .select('id, full_name, phone, email, street, unit, zip, home_key, stage, interest, created_at, owner_id, merged_at')
+        .eq('id', id)
+        .maybeSingle();
+      if (error) throw error;
+      // Someone else's, or merged away: the same answer as a missing one
+      if (!p || p.owner_id !== me || p.merged_at) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+      const [consent, followUps, isSuppressed] = await Promise.all([
+        currentConsent(supabase, [p.id]),
+        supabase.from('follow_ups').select('id, due_at, channel, status, outcome, completed_at').eq('prospect_id', p.id).order('due_at', { ascending: false }).limit(20),
+        suppressedIds(supabase, [p]),
+      ]);
+      if (followUps.error) throw followUps.error;
+      const { owner_id: _o, merged_at: _m, home_key: _k, ...prospect } = p;
+      void _o;
+      void _m;
+      void _k;
+      return NextResponse.json({
+        prospect: { ...prospect, consent: consent.get(p.id), do_not_contact: p.stage === 'do_not_contact' || isSuppressed.has(p.id) },
+        followUps: followUps.data || [],
+        today: texasDate(),
+      });
+    }
+
+    const q = safeSearch((params.get('q') || '').slice(0, 100));
+    let query = supabase
+      .from('prospects')
+      .select('id, full_name, stage, street, unit, zip, created_at')
+      .eq('owner_id', me)
+      .is('merged_at', null)
+      .order('created_at', { ascending: false })
+      .limit(LIST_LIMIT);
+    if (q) {
+      const digits = q.replace(/\D/g, '');
+      const like = `"%${q}%"`;
+      const clauses = [`full_name.ilike.${like}`, `email.ilike.${like.toLowerCase()}`, `street.ilike.${like}`];
+      if (digits.length >= 3) clauses.push(`phone.ilike."%${digits}%"`);
+      query = query.or(clauses.join(','));
+    }
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = data || [];
+    const ids = rows.map((p) => p.id);
+    const next = new Map<string, { due_at: string; channel: string }>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: f, error: fErr } = await supabase
+        .from('follow_ups')
+        .select('prospect_id, due_at, channel')
+        .in('prospect_id', ids.slice(i, i + 100))
+        .eq('status', 'open')
+        .eq('owner_id', me)
+        .order('due_at', { ascending: true })
+        .limit(1000);
+      if (fErr) throw fErr;
+      for (const x of f || []) if (!next.has(x.prospect_id)) next.set(x.prospect_id, { due_at: x.due_at, channel: x.channel });
+    }
+    return NextResponse.json({
+      limited: rows.length === LIST_LIMIT,
+      prospects: rows.map((p) => ({ ...p, next_follow_up: next.get(p.id) ?? null })),
+    });
   } catch (err: unknown) {
     return apiError('api/field/prospects', err, 500);
   }

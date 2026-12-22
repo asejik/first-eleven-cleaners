@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { countVisits } from '@/lib/sales-visits';
+import { openFollowUps } from '@/lib/sales-contact';
 import { addDaysToDate, texasDate, texasDayStartUtc } from '@/lib/texas-time';
 import { apiError } from '@/lib/api-errors';
 
 /**
  * The associate's day (docs/phase-2/screens.md "Today", AT-1, AT-14): today's area, the
- * manager's note, the targets and progress. Only the signed-in associate's own rows are read;
+ * manager's note, the targets and progress, and how many follow-ups are due (overdue included). Only the signed-in associate's own rows are read;
  * nothing in the request chooses whose day it is.
  */
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     if (guard.error) return guard.error;
     const date = texasDate();
     const empty = { doors: 0, prospects: 0, bookings: 0 };
-    if (!isSalesDbConfigured()) return NextResponse.json({ date, assignment: null, progress: empty, outcomes: countVisits([]).byOutcome });
+    if (!isSalesDbConfigured()) return NextResponse.json({ date, assignment: null, progress: empty, outcomes: countVisits([]).byOutcome, followUpsDue: 0 });
 
     const supabase = createAdminClient();
     const me = guard.caller.id;
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
       supabase.from('prospects').select('id', { count: 'exact', head: true }).eq('owner_id', me).is('merged_at', null).gte('created_at', start).lt('created_at', end),
     ]);
     for (const r of [plans, visits, prospects]) if (r.error) throw r.error;
+    const due = await openFollowUps(supabase, { ownerId: me, until: end, limit: 300 });
 
     const plan = (plans.data || [])[0] ?? null;
     let area: { territory: string | null; neighbourhood: string | null; neighbourhoodNotes: string | null } = { territory: null, neighbourhood: null, neighbourhoodNotes: null };
@@ -63,6 +65,7 @@ export async function GET(request: Request) {
         : null,
       progress: { doors: counts.doors, prospects: prospects.count ?? 0, bookings: counts.byOutcome.booked },
       outcomes: counts.byOutcome,
+      followUpsDue: due.rows.length,
     });
   } catch (err: unknown) {
     return apiError('api/field/today', err, 500);
