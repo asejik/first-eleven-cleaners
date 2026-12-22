@@ -49,7 +49,7 @@ const outcomeText = (o: string | null) => {
   return i < 0 ? outcomeLabel(o) : `${outcomeLabel(o.slice(0, i))}: ${o.slice(i + 2)}`;
 };
 
-function ProspectDetail({ id, queue, state, onBack }: { id: string; queue: FieldQueue | null; state: QueueState; onBack: () => void }) {
+function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; queue: FieldQueue | null; state: QueueState; onBack: () => void; onHandOut?: (prospectId: string) => void }) {
   const [date, setDate] = useState('');
   const [channel, setChannel] = useState<FollowUpChannel | ''>('');
   const [confirmDnc, setConfirmDnc] = useState(false);
@@ -155,6 +155,12 @@ function ProspectDetail({ id, queue, state, onBack }: { id: string; queue: Field
           </p>
         ))}
 
+      {onHandOut && !p.do_not_contact && !dncPending && (
+        <button type="button" className={styles.secondaryButton} onClick={() => onHandOut(id)}>
+          Hand out a starter bag
+        </button>
+      )}
+
       {!stopped && (
         <>
           <h3 className={styles.groupTitle}>Add a follow-up</h3>
@@ -206,7 +212,7 @@ function ProspectDetail({ id, queue, state, onBack }: { id: string; queue: Field
   );
 }
 
-export function MyProspects({ queue, state, openId, onOpen }: { queue: FieldQueue | null; state: QueueState; openId: string | null; onOpen: (id: string | null) => void }) {
+export function MyProspects({ queue, state, openId, onOpen, onHandOut }: { queue: FieldQueue | null; state: QueueState; openId: string | null; onOpen: (id: string | null) => void; onHandOut?: (prospectId: string) => void }) {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 400);
   const { data, isLoading, error } = useQuery<{ prospects: ListRow[]; limited: boolean }>({
@@ -218,7 +224,7 @@ export function MyProspects({ queue, state, openId, onOpen }: { queue: FieldQueu
     },
     enabled: !openId,
   });
-  if (openId) return <ProspectDetail key={openId} id={openId} queue={queue} state={state} onBack={() => onOpen(null)} />;
+  if (openId) return <ProspectDetail key={openId} id={openId} queue={queue} state={state} onBack={() => onOpen(null)} onHandOut={onHandOut} />;
 
   return (
     <section className={styles.card} aria-labelledby="my-prospects">

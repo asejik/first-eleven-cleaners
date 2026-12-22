@@ -1,6 +1,9 @@
 'use client';
 
 import { formatDeliveryDate } from '@/lib/order-progress';
+import { STARTER_BAG_ID, waitingHandOuts } from '@/lib/sales-materials';
+import type { QueueItem } from '@/lib/field-queue';
+import type { FieldMaterial } from './HandOut';
 import styles from './field.module.css';
 
 /** Today (docs/phase-2/screens.md, AT-1): the day's area, the manager's note, progress against targets. */
@@ -18,6 +21,8 @@ export interface TodayData {
   progress: { doors: number; prospects: number; bookings: number };
   /** Follow-ups due today or overdue */
   followUpsDue?: number;
+  /** What the associate can hand out, with their stock (AT-6) */
+  materials?: FieldMaterial[];
 }
 
 function Progress({ label, done, target }: { label: string; done: number; target: number }) {
@@ -35,18 +40,22 @@ function Progress({ label, done, target }: { label: string; done: number; target
 
 export function FieldToday({
   data,
-  waiting,
+  waitingItems,
   onRecord,
   onProspect,
   onFollowUps,
+  onHandOut,
 }: {
   data: TodayData;
-  waiting: number;
+  waitingItems: QueueItem[];
   onRecord: () => void;
   onProspect: () => void;
   onFollowUps: () => void;
+  onHandOut: () => void;
 }) {
+  const waiting = waitingItems.length;
   const due = data.followUpsDue ?? 0;
+  const bag = data.materials?.find((m) => m.id === STARTER_BAG_ID);
   const a = data.assignment;
   const t = a?.targets ?? { doors: 0, prospects: 0, bookings: 0 };
   return (
@@ -80,6 +89,11 @@ export function FieldToday({
       <button type="button" className={styles.secondaryButton} onClick={onFollowUps}>
         {due > 0 ? `Follow-ups due today: ${due}` : 'Follow-ups: none due today'}
       </button>
+      {Boolean(data.materials?.length) && (
+        <button type="button" className={styles.secondaryButton} onClick={onHandOut}>
+          {bag ? `Starter bags on hand: ${bag.on_hand - waitingHandOuts(waitingItems, bag.id)}` : 'Hand out materials'}
+        </button>
+      )}
     </section>
   );
 }

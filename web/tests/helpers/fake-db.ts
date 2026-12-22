@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // A small in-memory stand-in for the Supabase query builder, for the Phase 2 sales tests.
 // It supports the calls the sales routes make: select / insert / update / delete / upsert with
-// eq, neq, in, gte, gt, lte, lt, ilike, or (ilike clauses), is, not('x','is',null), order, limit, maybeSingle and single.
+// eq, neq, in, gte, gt, lte, lt, ilike, or (ilike clauses), is, not('x','is',null), order, limit, range, maybeSingle and single.
 // Unique columns (per table) refuse a second row with code 23505, like Postgres.
 // ---------------------------------------------------------------------------
 type Row = Record<string, unknown>;
@@ -23,6 +23,7 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
   private change: Row = {};
   private orderBy: { col: string; asc: boolean }[] = [];
   private max = Infinity;
+  private skip = 0;
   private mode: 'many' | 'single' | 'maybe' = 'many';
   private onConflict: string[] = [];
 
@@ -126,6 +127,11 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     this.max = n;
     return this;
   }
+  range(from: number, to: number) {
+    this.skip = from;
+    this.max = to - from + 1;
+    return this;
+  }
   maybeSingle() {
     this.mode = 'maybe';
     return this;
@@ -172,7 +178,7 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     for (const { col, asc } of [...this.orderBy].reverse()) {
       out = [...out].sort((a, b) => ((a[col] as string) < (b[col] as string) ? -1 : (a[col] as string) > (b[col] as string) ? 1 : 0) * (asc ? 1 : -1));
     }
-    out = out.slice(0, this.max);
+    out = out.slice(this.skip, this.skip + this.max);
     if (this.head) return { data: null, count: out.length, error: null } as { data: unknown; error: unknown };
     if (this.mode === 'single') return out.length === 1 ? { data: out[0], error: null } : { data: null, error: { code: 'PGRST116', message: 'not one row' } };
     if (this.mode === 'maybe') return { data: out[0] ?? null, error: null };

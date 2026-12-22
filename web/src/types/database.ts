@@ -226,21 +226,21 @@ export type Database = {
         Row: {
           id: string;
           name: string;
-          unit_cost: number;
+          unit_cost: number | null;
           active: boolean;
           created_at: string;
         };
         Insert: {
           id?: string;
           name: string;
-          unit_cost?: number;
+          unit_cost?: number | null;
           active?: boolean;
           created_at?: string;
         };
         Update: {
           id?: string;
           name?: string;
-          unit_cost?: number;
+          unit_cost?: number | null;
           active?: boolean;
           created_at?: string;
         };
@@ -258,6 +258,13 @@ export type Database = {
           visit_id: string | null;
           created_by: string | null;
           created_at: string;
+          street: string | null;
+          unit: string | null;
+          zip: string | null;
+          home_key: string | null;
+          territory_id: string | null;
+          is_test: boolean;
+          recorded_at: string;
         };
         Insert: {
           id?: string;
@@ -270,6 +277,13 @@ export type Database = {
           visit_id?: string | null;
           created_by?: string | null;
           created_at?: string;
+          street?: string | null;
+          unit?: string | null;
+          zip?: string | null;
+          home_key?: string | null;
+          territory_id?: string | null;
+          is_test?: boolean;
+          recorded_at?: string;
         };
         Update: {
           id?: string;
@@ -282,6 +296,13 @@ export type Database = {
           visit_id?: string | null;
           created_by?: string | null;
           created_at?: string;
+          street?: string | null;
+          unit?: string | null;
+          zip?: string | null;
+          home_key?: string | null;
+          territory_id?: string | null;
+          is_test?: boolean;
+          recorded_at?: string;
         };
         Relationships: [];
       };
@@ -2077,7 +2098,12 @@ export type Database = {
         Relationships: [];
       };
     };
-    Views: { [_ in never]: never };
+    Views: {
+      material_stock: {
+        Row: { associate_id: string; material_id: string; given: number; handed_out: number; returned: number };
+        Relationships: [];
+      };
+    };
     Functions: {
       anonymize_customer: { Args: { p_customer_id: string; p_request_id?: string | null }; Returns: Json };
       create_booking: { Args: { p: Json }; Returns: Json };
@@ -2097,4 +2123,5 @@ export type Database = {
 };
 
 type PublicSchema = Database['public'];
+export type TablesInsert<T extends keyof PublicSchema['Tables']> = PublicSchema['Tables'][T]['Insert'];
 export type TablesUpdate<T extends keyof PublicSchema['Tables']> = PublicSchema['Tables'][T]['Update'];

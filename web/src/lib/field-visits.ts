@@ -13,6 +13,8 @@ export const VisitSchema = z.object({
   zip: z.string().trim().regex(/^\d{5}$/),
   outcome: z.enum(VISIT_OUTCOME_KEYS),
   notes: z.string().trim().max(500).nullable().optional(),
+  /** "Handed out a starter bag" was ticked: one bag comes off the associate's stock (AT-6) */
+  starter_bag: z.boolean().optional(),
   recorded_at: z.string().datetime({ offset: true }).optional(),
   /** Who queued it on the phone: it must be the signed-in associate */
   owner_id: z.string().max(64).optional(),
