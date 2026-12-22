@@ -20,8 +20,9 @@ function table(name: string) {
   let head = false;
   let conflict: string | null = null;
   let limit = Infinity;
+  let offset = 0;
   const rows = () => (db[name] ||= []);
-  const matching = () => rows().filter((r) => filters.every((f) => f(r))).slice(0, limit);
+  const matching = () => rows().filter((r) => filters.every((f) => f(r))).slice(offset, offset + limit);
   const unique: Record<string, string[]> = { referral_codes: ['customer_id', 'code'], customer_credits: [] };
   const run = (): { data: unknown; error: unknown; count?: number } => {
     if (op === 'insert') {
@@ -61,8 +62,11 @@ function table(name: string) {
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
     not: () => b,
     gte: () => b,
+    lt: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) < v), b),
+    lte: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) <= v), b),
     order: () => b,
     limit: (n: number) => ((limit = n), b),
+    range: (from: number, to: number) => ((offset = from), (limit = to - from + 1), b),
     single: async () => {
       const r = run();
       return { ...r, data: Array.isArray(r.data) ? r.data[0] ?? null : r.data };
