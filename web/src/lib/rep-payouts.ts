@@ -45,7 +45,9 @@ export const DEFAULT_REP_RATES: RepRates = { fieldPerOrder: 10, startingXiBonus:
 const RATES_KEY = 'rep_rates';
 
 export async function getRepRates(supabase: AdminClient): Promise<RepRates> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', RATES_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', RATES_KEY).maybeSingle();
+  // Never commission worked out at the wrong rates because a read failed
+  if (error) throw error;
   const saved = (data?.value ?? {}) as Partial<Record<keyof RepRates, unknown>>;
   const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
   return {
@@ -378,7 +380,7 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
   const weekEnd = addDaysToDate(week, 6);
   const from = texasDayStartUtc(week);
   const to = texasDayStartUtc(addDaysToDate(week, 7));
-  const [rates, { data: reps }, conversions, { data: signups }, { data: writeOffRows }] = await Promise.all([
+  const [rates, { data: reps, error: repsError }, conversions, { data: signups, error: signupsError }, { data: writeOffRows, error: writeOffsError }] = await Promise.all([
     getRepRates(supabase),
     supabase.from('reps').select('code, rep_name, kind, territory_id, active, login_customer_id, login_linked_at').order('code'),
     // Every conversion up to the end of the week: Starting XI and the carry-over count from the very first
@@ -388,6 +390,9 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
     supabase.from('customers').select('rep_code, rep_code_at').gte('rep_code_at', from).lt('rep_code_at', to).limit(20000),
     supabase.from('rep_write_offs').select('rep_code, week, amount').lte('week', week).limit(20000),
   ]);
+  // A failed read is an error, never a report of $0
+  const failed = repsError || signupsError || writeOffsError;
+  if (failed) throw failed;
   const all = conversions;
   const xi = startingXi(all);
   const byRep = weeksByRep(all, xi, rates, week);

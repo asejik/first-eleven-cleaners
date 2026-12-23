@@ -274,3 +274,11 @@ Contacts are a name, role, phone, email and a consent link. An activity is a dat
 | Second order | Same rule as the Growth tab's order-two report (`lib/order-two-report.ts`): a second non-cancelled pickup within 21 days |
 | Routine | `routine_memberships` for that customer |
 | Commissions | `buildPayoutReport()` |
+
+How they're counted (`lib/sales-report.ts`, one place for every screen):
+
+- **A field sale** is one per customer: the booking from a prospect's link, or a first order whose commission-earning code is a field associate's and was there when it was booked. Driver cards aren't field sales.
+- **Paid orders and commission** are the payout report's, for its Monday-to-Sunday week.
+- **Prospects** count for whoever holds them now, so passing one on moves the count.
+- **Field-test records** count while the switch is on field test, and are left out once it's on. The payout report always counts every paid order.
+- **The associate's rank** shows only their own place and counts.

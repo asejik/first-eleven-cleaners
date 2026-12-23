@@ -88,7 +88,7 @@ export function NeighbourhoodsPanel() {
                 <td style={salesCell}>{n.zips.join(', ') || 'Any'}</td>
                 <td style={salesCell}>{n.notes}</td>
                 <td style={salesCell}>
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => send('PATCH', { id: n.id, active: !n.active }, n.active ? 'Area switched off.' : 'Area switched on.')}>
+                  <Button size="sm" variant="ghostLight" disabled={busy} onClick={() => send('PATCH', { id: n.id, active: !n.active }, n.active ? 'Area switched off.' : 'Area switched on.')}>
                     {n.active ? 'Switch off' : 'Switch on'}
                   </Button>
                 </td>

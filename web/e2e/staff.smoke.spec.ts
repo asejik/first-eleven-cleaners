@@ -28,6 +28,7 @@ test.describe('Staff tools', () => {
     await expect(page.getByText('Recorded: 1234 Elm St: Not home')).toBeVisible();
     await expect(page.getByText(/waiting to send/)).toHaveCount(0);
     await page.getByRole('tab', { name: 'My earnings' }).click();
+    await expect(page.getByRole('heading', { name: /Your rank this week/ })).toBeVisible();
     await expect(page.getByText(/No rep code is linked/)).toBeVisible();
   });
 
@@ -234,6 +235,40 @@ test.describe('Staff tools', () => {
     await expect(dialog).toBeHidden();
     expect(merged).toEqual({ action: 'merge', keep_id: 'p2', remove_id: 'p1' });
     await expect(page.getByText('Possible duplicate', { exact: true })).toHaveCount(0);
+  });
+
+  // Mock mode has no sales, so the APIs are answered here
+  test('Associates and Conversions: the week, past days and what became of each booking', async ({ page }) => {
+    const ada = { person: 'a1', name: 'Ada Obi', codes: ['1D-W1-AO', '2D-W1-AO'], doors: 212, prospects: 31, prospectsBooked: 4, prospectsOpen: 28, bookings: 6, paid: 3, cardPaid: 0, commission: 95, adjustment: 10, owedAfter: 0 };
+    await page.route('**/api/sales/associates**', (route) =>
+      route.fulfill({
+        json: route.request().url().includes('history=')
+          ? { days: [{ id: 'd1', date: '2026-12-22', territory: 'Plano', neighbourhood: 'Willow Bend', target_doors: 60, target_prospects: 10, target_bookings: 3, doors: 48 }] }
+          : { week: '2026-12-21', weekEnd: '2026-12-27', thisWeek: '2026-12-21', associates: [ada], testLeftOut: 2 },
+      })
+    );
+    await page.route('**/api/sales/conversions**', (route) =>
+      route.fulfill({
+        json: {
+          days: 30, counts: { delivered_paid: 1, booked: 1 }, limited: false, testLeftOut: 0,
+          sales: [
+            { id: 'o1', name: 'Maria Lopez', from_prospect: true, associate: 'Ada Obi', code: '1D-W1-AO', booked_on: '2026-12-22', pickup_date: '2026-12-23', status: 'delivered_paid' },
+            { id: 'o2', name: 'Sam', from_prospect: false, associate: 'Bo Chen', code: '1D-W1-BC', booked_on: '2026-12-21', pickup_date: '2026-12-22', status: 'booked' },
+          ],
+        },
+      })
+    );
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await page.getByRole('tab', { name: 'Associates' }).click({ timeout: 30_000 });
+    await expect(page.getByRole('cell', { name: '14% (4 of 28)' })).toBeVisible();
+    await expect(page.getByText(/2 field-test records are left out/)).toBeVisible();
+    await page.getByRole('button', { name: 'Past assignments of Ada Obi' }).click();
+    await expect(page.getByRole('cell', { name: 'Willow Bend, Plano', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next week' })).toBeDisabled();
+    await page.getByRole('tab', { name: 'Conversions' }).click();
+    await expect(page.getByText('Booked: 1 · Delivered and paid: 1')).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Maria Lopez Prospect' })).toBeVisible();
   });
 
   test('Mission Control board, with no test-SMS control or B2B Accounts tab', async ({ page }) => {
