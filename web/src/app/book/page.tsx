@@ -83,6 +83,12 @@ export default function BookingPage() {
 
         <div ref={stepsRef}>
 
+        {b.step === 1 && b.leadFilled && (
+          <p role="status" style={{ margin: '0 0 var(--space-4)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-cream)', borderLeft: '3px solid var(--color-gold)', color: 'var(--color-navy)', fontSize: 'var(--text-sm)' }}>
+            We’ve filled in the details you gave us. Please check them, and change anything that isn’t right.
+          </p>
+        )}
+
         {b.step === 1 && (
           <StepAddress
             fullName={b.fullName}

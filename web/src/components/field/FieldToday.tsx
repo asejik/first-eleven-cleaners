@@ -19,6 +19,8 @@ export interface TodayData {
     targets: { doors: number; prospects: number; bookings: number };
   } | null;
   progress: { doors: number; prospects: number; bookings: number };
+  /** The associate's own booking code, for My QR */
+  my_code: string | null;
   /** Follow-ups due today or overdue */
   followUpsDue?: number;
   /** What the associate can hand out, with their stock (AT-6) */

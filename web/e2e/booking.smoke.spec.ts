@@ -45,6 +45,59 @@ test.describe('Guest booking', () => {
     await expect(subtotalRow).toContainText('$45.97');
   });
 
+  // Phase 2, "Book with them" (AT-7, AT-8)
+  test('a "Book with them" link fills in the form, and the token leaves the address bar', async ({ page }) => {
+    let sent: { token?: string } = {};
+    await page.route('**/api/field/handoff/resolve', async (route) => {
+      sent = route.request().postDataJSON();
+      await route.fulfill({ json: { prefill: { full_name: 'Maria Lopez', phone: '+12145550101', email: 'maria@example.com', street: '1234 Elm St', unit: '', zip: '75093' } } });
+    });
+    await page.goto('/book?rep=1D-W1-JM#lead=the-token');
+    await expect(page.getByLabel('Full Name')).toHaveValue('Maria Lopez');
+    await expect(page.getByLabel('Email')).toHaveValue('maria@example.com');
+    await expect(page.getByLabel('Mobile Phone')).toHaveValue('+12145550101');
+    await expect(page.getByLabel('Street Address')).toHaveValue('1234 Elm St');
+    await expect(page.getByLabel('ZIP Code')).toHaveValue('75093');
+    await expect(page.getByText(/Please check them/)).toBeVisible();
+    expect(sent.token).toBe('the-token');
+    expect(page.url()).toMatch(/\/book\?rep=1D-W1-JM$/);
+    // Everything can be changed, like any booking
+    await page.getByLabel('Full Name').fill('Maria L. Lopez');
+    await expect(page.getByLabel('Full Name')).toHaveValue('Maria L. Lopez');
+    // Back returns to the booking form, still without the token
+    await page.getByRole('link', { name: /^Sign In →/ }).click();
+    await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+    await page.goBack();
+    await expect(page.getByLabel('Full Name')).toBeVisible({ timeout: 15_000 });
+    expect(page.url()).not.toContain('lead');
+  });
+
+  test('a link never mixes with details already typed', async ({ page }) => {
+    let answer = () => {};
+    const typed = new Promise<void>((done) => (answer = done));
+    await page.route('**/api/field/handoff/resolve', async (route) => {
+      await typed;
+      await route.fulfill({ json: { prefill: { full_name: 'Maria Lopez', phone: '+12145550101', email: 'maria@example.com', street: '1234 Elm St', unit: '', zip: '75093' } } });
+    });
+    await page.goto('/book?rep=1D-W1-JM#lead=the-token');
+    await page.getByLabel('Full Name').fill('Nina Next');
+    const answered = page.waitForResponse('**/api/field/handoff/resolve');
+    answer();
+    await answered;
+    await expect(page.getByLabel('Full Name')).toHaveValue('Nina Next');
+    await expect(page.getByLabel('Street Address')).toHaveValue('');
+    await expect(page.getByText(/Please check them/)).toHaveCount(0);
+  });
+
+  test('a link with nothing to fill in opens the normal, empty form', async ({ page }) => {
+    await page.route('**/api/field/handoff/resolve', (route) => route.fulfill({ json: { prefill: null } }));
+    const answered = page.waitForResponse('**/api/field/handoff/resolve');
+    await page.goto('/book?rep=1D-W1-JM#lead=old');
+    await answered;
+    await expect(page.getByLabel('Full Name')).toHaveValue('');
+    await expect(page.getByText(/Please check them/)).toHaveCount(0);
+  });
+
   // Client 2026-10-07, 8C: Zone 5 shows its fee line the moment the address resolves;
   // beyond the routes, the waitlist
   // Zone 5 waits for its first run date (set in Mission Control); until then, the waitlist

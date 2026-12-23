@@ -9,6 +9,7 @@ import { formatDeliveryDate } from '@/lib/order-progress';
 import { addDaysToDate, texasDate } from '@/lib/texas-time';
 import { channelLabel } from './FollowUps';
 import type { HandOutProspect } from './HandOut';
+import type { BookTarget } from './BookWith';
 import styles from './field.module.css';
 
 /**
@@ -50,7 +51,7 @@ const outcomeText = (o: string | null) => {
   return i < 0 ? outcomeLabel(o) : `${outcomeLabel(o.slice(0, i))}: ${o.slice(i + 2)}`;
 };
 
-function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; queue: FieldQueue | null; state: QueueState; onBack: () => void; onHandOut?: (prospect: HandOutProspect) => void }) {
+function ProspectDetail({ id, queue, state, onBack, onHandOut, onBook }: { id: string; queue: FieldQueue | null; state: QueueState; onBack: () => void; onHandOut?: (prospect: HandOutProspect) => void; onBook: (prospect: BookTarget) => void }) {
   const [date, setDate] = useState('');
   const [channel, setChannel] = useState<FollowUpChannel | ''>('');
   const [confirmDnc, setConfirmDnc] = useState(false);
@@ -156,6 +157,11 @@ function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; q
           </p>
         ))}
 
+      {!stopped && (
+        <button type="button" className={styles.bigButton} onClick={() => onBook({ id: p.id, name: p.full_name })}>
+          Book with them
+        </button>
+      )}
       {onHandOut && !p.do_not_contact && !dncPending && (
         <button type="button" className={styles.secondaryButton} onClick={() => onHandOut(p)}>
           Hand out a starter bag
@@ -213,7 +219,7 @@ function ProspectDetail({ id, queue, state, onBack, onHandOut }: { id: string; q
   );
 }
 
-export function MyProspects({ queue, state, openId, onOpen, onHandOut }: { queue: FieldQueue | null; state: QueueState; openId: string | null; onOpen: (id: string | null) => void; onHandOut?: (prospect: HandOutProspect) => void }) {
+export function MyProspects({ queue, state, openId, onOpen, onHandOut, onBook }: { queue: FieldQueue | null; state: QueueState; openId: string | null; onOpen: (id: string | null) => void; onHandOut?: (prospect: HandOutProspect) => void; onBook: (prospect: BookTarget) => void }) {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 400);
   const { data, isLoading, error } = useQuery<{ prospects: ListRow[]; limited: boolean }>({
@@ -225,7 +231,7 @@ export function MyProspects({ queue, state, openId, onOpen, onHandOut }: { queue
     },
     enabled: !openId,
   });
-  if (openId) return <ProspectDetail key={openId} id={openId} queue={queue} state={state} onBack={() => onOpen(null)} onHandOut={onHandOut} />;
+  if (openId) return <ProspectDetail key={openId} id={openId} queue={queue} state={state} onBack={() => onOpen(null)} onHandOut={onHandOut} onBook={onBook} />;
 
   return (
     <section className={styles.card} aria-labelledby="my-prospects">

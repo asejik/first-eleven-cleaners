@@ -5,6 +5,7 @@ import { countVisits } from '@/lib/sales-visits';
 import { openFollowUps } from '@/lib/sales-contact';
 import { addDaysToDate, texasDate, texasDayStartUtc } from '@/lib/texas-time';
 import { STARTER_BAG_ID, onHand } from '@/lib/sales-materials';
+import { associateCode } from '@/lib/sales-handoff';
 import { apiError } from '@/lib/api-errors';
 
 /**
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
     if (guard.error) return guard.error;
     const date = texasDate();
     const empty = { doors: 0, prospects: 0, bookings: 0 };
-    if (!isSalesDbConfigured()) return NextResponse.json({ date, assignment: null, progress: empty, outcomes: countVisits([]).byOutcome, followUpsDue: 0, materials: [{ id: STARTER_BAG_ID, name: 'Starter bag', on_hand: 0 }] });
+    if (!isSalesDbConfigured()) return NextResponse.json({ date, assignment: null, progress: empty, outcomes: countVisits([]).byOutcome, followUpsDue: 0, my_code: '1D-W1-JM', materials: [{ id: STARTER_BAG_ID, name: 'Starter bag', on_hand: 0 }] });
 
     const supabase = createAdminClient();
     const me = guard.caller.id;
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
       supabase.from('material_stock').select('material_id, given, handed_out, returned').eq('associate_id', me),
     ]);
     for (const r of [plans, visits, prospects, items, stock]) if (r.error) throw r.error;
-    const due = await openFollowUps(supabase, { ownerId: me, until: end, limit: 300 });
+    const [due, myCode] = await Promise.all([openFollowUps(supabase, { ownerId: me, until: end, limit: 300 }), associateCode(supabase, me)]);
 
     const plan = (plans.data || [])[0] ?? null;
     let area: { territory: string | null; neighbourhood: string | null; neighbourhoodNotes: string | null } = { territory: null, neighbourhood: null, neighbourhoodNotes: null };
@@ -69,6 +70,8 @@ export async function GET(request: Request) {
       progress: { doors: counts.doors, prospects: prospects.count ?? 0, bookings: counts.byOutcome.booked },
       outcomes: counts.byOutcome,
       followUpsDue: due.rows.length,
+      // For their own QR code, shown with or without signal
+      my_code: myCode,
       materials: (items.data || []).map((m) => {
         const held = (stock.data || []).find((s) => s.material_id === m.id);
         return { id: m.id, name: m.name, on_hand: held ? onHand(held) : 0 };
