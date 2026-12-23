@@ -188,6 +188,54 @@ test.describe('Staff tools', () => {
     await expect(page.getByRole('heading', { name: 'Neighbourhoods' })).toBeVisible();
   });
 
+  // Mock mode has no prospects, so the two APIs are answered here
+  test('Prospects: review a possible duplicate, merge it, and export the list', async ({ page }) => {
+    const person = (id: string, name: string, over = {}) => ({
+      id, full_name: name, phone: '+12145550101', email: null, street: '1234 Elm St', unit: null, zip: '75093', territory_id: 'P1', stage: 'new', interest: null,
+      owner_name: 'Ada', rep_code: null, duplicate: false, is_test: false, created_at: '2026-12-01T12:00:00Z', consent: { phone: null, email: null }, next_follow_up: null,
+      do_not_contact: false, counts: { visits: 1, hand_outs: 0, follow_ups: 0, bookings: 0 }, ...over,
+    });
+    const first = person('p1', 'Maria Lopez');
+    const planned = { due_at: '2027-01-05T15:00:00Z', channel: 'phone' };
+    const second = person('p2', 'M. Lopez', { duplicate: true, owner_name: 'Bo', phone: '+12145550199', next_follow_up: planned });
+    let merged: unknown = null;
+    await page.route('**/api/sales/prospects?**', (route) =>
+      route.request().url().includes('format=csv')
+        ? route.fulfill({ contentType: 'text/csv', headers: { 'Content-Disposition': 'attachment; filename="prospects-2026-12-23.csv"' }, body: 'Name' })
+        : route.fulfill({ json: { prospects: merged ? [first] : [second, first], limited: false } })
+    );
+    await page.route('**/api/sales/duplicates**', async (route) => {
+      if (route.request().method() === 'POST') {
+        merged = route.request().postDataJSON();
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fulfill({ json: { flagged_id: 'p2', matches: ['household'], blocked: null, records: [first, second] } });
+    });
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await page.getByRole('tab', { name: 'Prospects' }).click({ timeout: 30_000 });
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+    expect((await download).suggestedFilename()).toBe('prospects-2026-12-23.csv');
+
+    await page.getByRole('button', { name: 'Review the possible duplicate of M. Lopez' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('These two share the same household.')).toBeVisible();
+    // The first registered is kept unless the manager chooses the other
+    await expect(dialog.getByRole('radio', { name: /Maria Lopez/ })).toBeChecked();
+    await expect(dialog.getByText('The stage will be Follow-up.')).toBeVisible();
+    await expect(dialog.getByText(/The planned call won.t show on the phone/)).toBeVisible();
+    await expect(dialog.getByText(/Not carried over: the phone \+12145550199/)).toBeVisible();
+    await dialog.getByRole('radio', { name: /M\. Lopez/ }).check();
+    await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
+    expect(merged).toBeNull();
+    await dialog.getByRole('button', { name: 'Yes, merge' }).click();
+    await expect(dialog).toBeHidden();
+    expect(merged).toEqual({ action: 'merge', keep_id: 'p2', remove_id: 'p1' });
+    await expect(page.getByText('Possible duplicate', { exact: true })).toHaveCount(0);
+  });
+
   test('Mission Control board, with no test-SMS control or B2B Accounts tab', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control');

@@ -151,11 +151,16 @@ export async function markDoNotContact(supabase: Admin, subject: ContactSubject,
       if (error) throw error;
     }
   }
-  const suppressions = [
-    subject.phone ? { kind: 'phone', value: subject.phone, reason: 'opt_out' } : null,
-    subject.email ? { kind: 'email', value: subject.email, reason: 'opt_out' } : null,
-    subject.home_key ? { kind: 'address', value: subject.home_key, reason: 'do_not_knock' } : null,
-  ].filter((s): s is { kind: string; value: string; reason: string } => s !== null);
+  // Records merged into this one are the same person: a number the merge didn't carry over counts too
+  const { data: merged, error: mergedErr } = await supabase.from('prospects').select('phone, email, home_key').eq('duplicate_of', subject.id).not('merged_at', 'is', null).limit(100);
+  if (mergedErr) throw mergedErr;
+  const known = new Map<string, { kind: string; value: string; reason: string }>();
+  for (const s of [subject, ...(merged || [])]) {
+    if (s.phone) known.set(`phone:${s.phone}`, { kind: 'phone', value: s.phone, reason: 'opt_out' });
+    if (s.email) known.set(`email:${s.email}`, { kind: 'email', value: s.email, reason: 'opt_out' });
+    if (s.home_key) known.set(`address:${s.home_key}`, { kind: 'address', value: s.home_key, reason: 'do_not_knock' });
+  }
+  const suppressions = [...known.values()];
   for (const s of suppressions) {
     const { error } = await supabase.from('contact_suppressions').insert({ ...s, source: by.source, created_by: by.id });
     if (error && error.code !== '23505') throw error;
@@ -165,6 +170,44 @@ export async function markDoNotContact(supabase: Admin, subject: ContactSubject,
     const { error } = await supabase.from('prospects').update({ stage: 'do_not_contact', updated_at: new Date().toISOString() }).eq('id', subject.id);
     if (error) throw error;
   }
+}
+
+/**
+ * Whether a prospect used to be this associate's: they took its consent, one of their own records
+ * was merged into it, or a manager moved it from them (the audit log has who it was moved from).
+ */
+async function wasTheirs(supabase: Admin, prospectId: string, me: string): Promise<boolean> {
+  const { data: merged, error } = await supabase.from('prospects').select('id, owner_id').eq('duplicate_of', prospectId).not('merged_at', 'is', null).limit(100);
+  if (error) throw error;
+  if ((merged || []).some((m) => m.owner_id === me)) return true;
+  // The record itself and any merged into it: theirs may have been passed on before it was merged
+  const ids = [prospectId, ...(merged || []).map((m) => m.id)];
+  const [consent, moved] = await Promise.all([
+    supabase.from('consent_records').select('id').in('prospect_id', ids).eq('captured_by', me).limit(1),
+    supabase.from('admin_audit_logs').select('details').eq('target_type', 'prospect').in('target_id', ids).in('action', ['sales.follow_up.reassign', 'sales.prospect.merge']).limit(200),
+  ]);
+  for (const r of [consent, moved]) if (r.error) throw r.error;
+  if (consent.data?.length) return true;
+  return (moved.data || []).some((a) => (a.details as { from?: unknown } | null)?.from === me);
+}
+
+/**
+ * "Do not contact" from an associate for a prospect that has since been passed on or merged (it
+ * waited on their phone with no signal, say): it still counts, on the record that's in use, and
+ * covers the details of the ones merged into it. Returns false when the prospect was never theirs, and changes nothing.
+ */
+export async function lateDoNotContact(supabase: Admin, prospectId: string, me: string, source: string): Promise<boolean> {
+  const read = async (id: string) => {
+    const { data, error } = await supabase.from('prospects').select(`${SUBJECT_COLUMNS}, owner_id, merged_at, duplicate_of`).eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data;
+  };
+  const subject = await read(prospectId);
+  if (!subject) return false;
+  if (subject.owner_id !== me && !(await wasTheirs(supabase, subject.id, me))) return false;
+  const kept = subject.merged_at && subject.duplicate_of ? await read(subject.duplicate_of) : null;
+  await markDoNotContact(supabase, kept ?? subject, { id: me, method: 'in_person', source });
+  return true;
 }
 
 /** Overdue follow-ups older than this aren't listed (the associate missed them; the manager can see the prospect). */

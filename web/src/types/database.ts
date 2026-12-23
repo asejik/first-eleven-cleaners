@@ -112,6 +112,7 @@ export type Database = {
           customer_id: string | null;
           duplicate_of: string | null;
           merged_at: string | null;
+          merged_by: string | null;
           is_test: boolean;
           created_at: string;
           updated_at: string;
@@ -137,6 +138,7 @@ export type Database = {
           customer_id?: string | null;
           duplicate_of?: string | null;
           merged_at?: string | null;
+          merged_by?: string | null;
           is_test?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -162,6 +164,7 @@ export type Database = {
           customer_id?: string | null;
           duplicate_of?: string | null;
           merged_at?: string | null;
+          merged_by?: string | null;
           is_test?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -2108,6 +2111,7 @@ export type Database = {
       anonymize_customer: { Args: { p_customer_id: string; p_request_id?: string | null }; Returns: Json };
       create_booking: { Args: { p: Json }; Returns: Json };
       export_customer_data: { Args: { p_customer_id: string }; Returns: Json };
+      merge_prospects: { Args: { p_keep: string; p_remove: string; p_by: string | null; p_by_email: string | null; p_ip: string | null; p_wording_version: string }; Returns: Json };
       mission_control_summary: { Args: { p_today: string }; Returns: Json };
       normalize_phone_e164: { Args: { raw: string }; Returns: string };
       order_financial_summary: { Args: { p_from: string; p_to: string }; Returns: Json };
