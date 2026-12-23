@@ -146,8 +146,8 @@ export function AssignmentsPlanner() {
     <Card variant="bordered" padding="lg" style={{ background: '#0d1527', borderColor: '#1e293b' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
         <h2 style={{ color: '#ffffff', fontSize: '18px', margin: 0, flex: '1 1 auto' }}>Plan for {dayLabel(data.date)}</h2>
-        <Button variant="ghost" size="sm" onClick={() => goTo(shiftDay(data.date, -1))}>Previous day</Button>
-        <Button variant="ghost" size="sm" onClick={() => goTo(shiftDay(data.date, 1))}>Next day</Button>
+        <Button variant="ghostLight" size="sm" onClick={() => goTo(shiftDay(data.date, -1))}>Previous day</Button>
+        <Button variant="ghostLight" size="sm" onClick={() => goTo(shiftDay(data.date, 1))}>Next day</Button>
         {data.date !== data.today && !past && (
           <Button variant="secondary" size="sm" onClick={copy} disabled={busy === 'copy'}>Copy from today</Button>
         )}
@@ -216,7 +216,7 @@ export function AssignmentsPlanner() {
                       {!past && (
                         <>
                           <Button size="sm" onClick={() => save(a.id)} disabled={busy === a.id || !d.territory_id}>Save</Button>{' '}
-                          {planned.has(a.id) && <Button size="sm" variant="ghost" onClick={() => clear(a.id)} disabled={busy === a.id}>Remove</Button>}
+                          {planned.has(a.id) && <Button size="sm" variant="ghostLight" onClick={() => clear(a.id)} disabled={busy === a.id}>Remove</Button>}
                         </>
                       )}
                     </td>

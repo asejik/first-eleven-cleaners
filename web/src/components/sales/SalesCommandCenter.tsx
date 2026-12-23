@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useAuth } from '@/hooks/useAuth';
 import { AssignmentsPlanner } from './AssignmentsPlanner';
+import { AssociatesPanel } from './AssociatesPanel';
+import { ConversionsPanel } from './ConversionsPanel';
 import { MaterialsPanel } from './MaterialsPanel';
 import { NeighbourhoodsPanel } from './NeighbourhoodsPanel';
 import { ProspectsPanel } from './ProspectsPanel';
@@ -20,6 +22,8 @@ const TABS = [
   { id: 'visits', label: 'Visits' },
   { id: 'prospects', label: 'Prospects' },
   { id: 'follow-ups', label: 'Follow-ups' },
+  { id: 'associates', label: 'Associates' },
+  { id: 'conversions', label: 'Conversions' },
   { id: 'materials', label: 'Materials' },
   { id: 'areas', label: 'Neighbourhoods' },
 ] as const;
@@ -71,6 +75,8 @@ function CommandCenter() {
         {tab === 'visits' && <VisitsTodayPanel />}
         {tab === 'prospects' && <ProspectsPanel />}
         {tab === 'follow-ups' && <FollowUpsPanel />}
+        {tab === 'associates' && <AssociatesPanel />}
+        {tab === 'conversions' && <ConversionsPanel />}
         {tab === 'materials' && <MaterialsPanel />}
         {tab === 'areas' && <NeighbourhoodsPanel />}
       </div>

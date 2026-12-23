@@ -45,8 +45,8 @@ export function VisitsTodayPanel() {
     <Card variant="bordered" padding="lg" style={{ background: '#0d1527', borderColor: '#1e293b' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
         <h2 style={{ color: '#ffffff', fontSize: '18px', margin: 0, flex: '1 1 auto' }}>Visits, {dayLabel(data.date)}</h2>
-        <Button variant="ghost" size="sm" onClick={() => setDate(shiftDay(data.date, -1))}>Previous day</Button>
-        <Button variant="ghost" size="sm" onClick={() => setDate(shiftDay(data.date, 1))}>Next day</Button>
+        <Button variant="ghostLight" size="sm" onClick={() => setDate(shiftDay(data.date, -1))}>Previous day</Button>
+        <Button variant="ghostLight" size="sm" onClick={() => setDate(shiftDay(data.date, 1))}>Next day</Button>
       </div>
       {data.associates.length === 0 ? (
         <p style={salesSmall}>No visits recorded and nobody planned for this day.</p>

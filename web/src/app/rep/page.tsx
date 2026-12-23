@@ -8,6 +8,7 @@ import { RecordVisit } from '@/components/field/RecordVisit';
 import { NewProspect, type ProspectStart } from '@/components/field/NewProspect';
 import { QueueStatus } from '@/components/field/QueueStatus';
 import { FollowUps } from '@/components/field/FollowUps';
+import { TeamRank } from '@/components/field/TeamRank';
 import { HandOut, type HandOutProspect } from '@/components/field/HandOut';
 import { STARTER_BAG_ID } from '@/lib/sales-materials';
 import { MyProspects } from '@/components/field/MyProspects';
@@ -266,7 +267,12 @@ function FieldApp() {
           <RepDashboard thisWeekOnly />
         </>
       )}
-      {!booking && tab === 'earnings' && <RepDashboard />}
+      {!booking && tab === 'earnings' && (
+        <>
+          <TeamRank />
+          <RepDashboard />
+        </>
+      )}
     </>
   );
 }

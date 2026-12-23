@@ -82,7 +82,7 @@ function ItemRow({ item, held, busy, save }: { item: Material; held: number; bus
         <Button size="sm" disabled={busy || !changed || name.trim().length < 2 || unitCost === undefined} onClick={() => void save({ action: 'update_item', id: item.id, name: name.trim(), unit_cost: unitCost }, 'Item saved.')}>
           Save
         </Button>{' '}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save({ action: 'update_item', id: item.id, active: !item.active }, item.active ? 'Item switched off.' : 'Item switched on.')}>
+        <Button size="sm" variant="ghostLight" disabled={busy} onClick={() => void save({ action: 'update_item', id: item.id, active: !item.active }, item.active ? 'Item switched off.' : 'Item switched on.')}>
           {item.active ? 'Switch off' : 'Switch on'}
         </Button>
       </td>
@@ -183,7 +183,7 @@ export function MaterialsPanel() {
           <Button size="sm" disabled={!canMove} onClick={() => void moveStock('give')}>
             Give
           </Button>
-          <Button size="sm" variant="ghost" disabled={!canMove} onClick={() => void moveStock('take_back')}>
+          <Button size="sm" variant="ghostLight" disabled={!canMove} onClick={() => void moveStock('take_back')}>
             Take back
           </Button>
         </div>
@@ -214,10 +214,10 @@ export function MaterialsPanel() {
           <h2 style={{ ...heading, margin: 0, flex: '1 1 auto' }}>
             Handed out, {dayLabel(data.week)} to {dayLabel(data.weekEnd)}
           </h2>
-          <Button size="sm" variant="ghost" onClick={() => setWeek(shiftDay(data.week, -7))}>
+          <Button size="sm" variant="ghostLight" onClick={() => setWeek(shiftDay(data.week, -7))}>
             Week before
           </Button>
-          <Button size="sm" variant="ghost" disabled={data.week >= data.thisWeek} onClick={() => setWeek(shiftDay(data.week, 7))}>
+          <Button size="sm" variant="ghostLight" disabled={data.week >= data.thisWeek} onClick={() => setWeek(shiftDay(data.week, 7))}>
             Week after
           </Button>
         </div>
