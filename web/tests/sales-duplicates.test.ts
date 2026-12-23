@@ -204,7 +204,9 @@ describe('CSV export', () => {
 
   it('is audit-logged with the filters and the number of rows, not the names (AT-16)', async () => {
     await lines('&q=lopez&stage=new');
-    expect(rows('admin_audit_logs')).toEqual([expect.objectContaining({ action: 'sales.prospects.export', admin_id: MANAGER, details: expect.objectContaining({ rows: 1, search: 'lopez', stage: 'new' }) })]);
+    expect(rows('admin_audit_logs')).toEqual([expect.objectContaining({ action: 'sales.prospects.export', admin_id: MANAGER, details: expect.objectContaining({ rows: 1, searched: true, stage: 'new' }) })]);
+    // What was searched for is often a name, and the audit log can't be edited
+    expect(JSON.stringify(rows('admin_audit_logs'))).not.toMatch(/lopez/i);
   });
 
   it('cells: quotes, line breaks and anything like a formula', () => {

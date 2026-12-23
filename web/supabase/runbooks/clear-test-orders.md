@@ -20,8 +20,9 @@ own real order.
 ## 2. Delete the SEC26 test orders
 
 Add other order numbers to the list only after the owner confirms each is a test. The block
-stops, deleting nothing, if any listed order has a live card hold or a Square payment on
-record: release or refund that in Square first.
+stops, deleting nothing, if any listed order has a live card hold or was ever charged. Cancelling
+an order in Mission Control releases its hold, and then it can be deleted. A charged order stays
+for the tax records: refund it instead.
 
 ```sql
 do $$
@@ -33,9 +34,9 @@ begin
   select string_agg(order_number, ', ') into blocked
   from orders o
   where o.order_number = any(targets)
-    and (o.hold_status = 'held' or exists (select 1 from order_payments p where p.order_id = o.id));
+    and (o.hold_status = 'held' or o.payment_status in ('charged', 'refunded') or exists (select 1 from order_payments p where p.order_id = o.id and p.status in ('approved', 'completed')));
   if blocked is not null then
-    raise exception 'Nothing deleted. These have a hold or a payment: %', blocked;
+    raise exception 'Nothing deleted. These have a live hold or were charged: %', blocked;
   end if;
   delete from orders where order_number = any(targets);
   get diagnostics removed = row_count;

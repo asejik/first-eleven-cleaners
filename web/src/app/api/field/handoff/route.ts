@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     let p = input.prospect_id ? await read('id', input.prospect_id) : await read('client_id', input.client_id!);
     // Saved just now, but already in their list: the one that's kept
     if (p?.merged_at && p.owner_id === me && p.duplicate_of) p = await read('id', p.duplicate_of);
-    if (!p || p.owner_id !== me || p.merged_at) return NextResponse.json(NOT_FOUND, { status: 404 });
+    if (!p || p.owner_id !== me || p.merged_at || p.erased_at) return NextResponse.json(NOT_FOUND, { status: 404 });
 
     if (p.stage === 'customer' || p.customer_id) {
       return NextResponse.json({ error: 'Already a First Eleven customer: they can book as usual.' }, { status: 409 });

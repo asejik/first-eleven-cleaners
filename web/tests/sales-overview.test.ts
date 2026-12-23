@@ -228,9 +228,9 @@ describe('Pipeline', () => {
     expect((await pipeline()).next).toMatchObject({ won: 1, second: 0, stillOpen: 1 });
   });
 
-  it('counts prospects by stage, past 1,000 and without merged ones', async () => {
+  it('counts prospects by stage, past 1,000 and without merged or erased ones', async () => {
     for (let i = 0; i < 1100; i++) db.tables.prospects.push(prospect(`p${String(i).padStart(5, '0')}`));
-    db.tables.prospects.push(prospect('q1', { stage: 'booked' }), prospect('q2', { merged_at: NOW }));
+    db.tables.prospects.push(prospect('q1', { stage: 'booked' }), prospect('q2', { merged_at: NOW }), prospect('q3', { full_name: 'Deleted person', phone: null, erased_at: NOW }));
     expect(await stage('new')).toBe(1100);
     expect(await stage('booked')).toBe(1);
   });

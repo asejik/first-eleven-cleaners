@@ -45,9 +45,9 @@ export async function missionCount(supabase: Admin): Promise<number> {
   return new Set(orders.filter((o) => !lost.has(o.id)).map((o) => o.customer_id)).size;
 }
 
-/** Prospects at each stage, merged ones left out. */
+/** Prospects at each stage, merged and erased ones left out (as in the lists they open). */
 async function stageCounts(supabase: Admin, tests: boolean) {
-  const all = await allRows<{ stage: string; is_test: boolean }>((from, to) => supabase.from('prospects').select('id, stage, is_test').is('merged_at', null).order('id').range(from, to));
+  const all = await allRows<{ stage: string; is_test: boolean }>((from, to) => supabase.from('prospects').select('id, stage, is_test').is('merged_at', null).is('erased_at', null).order('id').range(from, to));
   const counted = all.filter((p) => tests || !p.is_test);
   return { stages: PROSPECT_STAGES.map((s) => ({ key: s.key, label: s.label, count: counted.filter((p) => p.stage === s.key).length })), leftOut: all.length - counted.length };
 }

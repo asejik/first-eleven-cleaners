@@ -320,3 +320,27 @@ describe('Review fixes: half-finished outcomes, blocked follow-ups', () => {
   });
 });
 
+
+describe('Something done offline that arrives after the person was erased', () => {
+  beforeEach(() => {
+    Object.assign(p1(), { full_name: 'Deleted person', phone: null, email: null, street: null, home_key: null, erased_at: EARLIER });
+    Object.assign(rows('follow_ups')[0], { status: 'cancelled', outcome: 'erased' });
+  });
+
+  it('is refused with the reason, so a "do not contact" is never reported as done, and nothing is written', async () => {
+    const tries = [action({ action: 'do_not_contact' }), action({ action: 'add_follow_up', date: addDaysToDate(date, 1), channel: 'visit' }), outcome({ outcome: 'do_not_contact' }), outcome({ outcome: 'reached', note: 'call her husband' })];
+    for (const res of await Promise.all(tries)) {
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toContain('details were deleted');
+    }
+    // Passed to someone else before it was erased, and taken by Ada: the same answer
+    p1().owner_id = BO;
+    rows('consent_records')[0].captured_by = ADA;
+    const passedOn = await action({ action: 'do_not_contact' });
+    expect((await passedOn.json()).error).toContain('details were deleted');
+    expect(p1().stage).toBe('follow_up');
+    expect(rows('contact_suppressions')).toHaveLength(0);
+    expect(rows('follow_ups')).toHaveLength(2);
+    expect(rows('follow_ups')[0].outcome).toBe('erased');
+  });
+});

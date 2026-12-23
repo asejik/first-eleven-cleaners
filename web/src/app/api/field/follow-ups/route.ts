@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { FOLLOW_UP_WINDOW_DAYS, FollowUpOutcomeSchema } from '@/lib/sales-prospects';
-import { SUBJECT_COLUMNS, lateDoNotContact, markDoNotContact, openFollowUps, scheduleFollowUp } from '@/lib/sales-contact';
+import { ERASED_NOTE, SUBJECT_COLUMNS, lateDoNotContact, markDoNotContact, openFollowUps, scheduleFollowUp } from '@/lib/sales-contact';
 import { visitTime } from '@/lib/field-visits';
 import { addDaysToDate, texasDate, texasDayStartUtc } from '@/lib/texas-time';
 import { apiError } from '@/lib/api-errors';
@@ -107,8 +107,10 @@ export async function POST(request: Request) {
     if (error) throw error;
     if (!followUp || followUp.owner_id !== me) {
       // Passed on or merged while this waited on the phone: "Do not contact" is never lost
-      if (followUp && input.outcome === 'do_not_contact' && (await lateDoNotContact(supabase, followUp.prospect_id, me, 'field_follow_up'))) {
-        return NextResponse.json({ saved: true, notice: 'Done: they won’t be contacted again, and the address shows “Do not knock”.' });
+      if (followUp && input.outcome === 'do_not_contact') {
+        const late = await lateDoNotContact(supabase, followUp.prospect_id, me, 'field_follow_up');
+        if (late === 'erased') return NextResponse.json({ error: ERASED_NOTE }, { status: 409 });
+        if (late) return NextResponse.json({ saved: true, notice: 'Done: they won’t be contacted again, and the address shows “Do not knock”.' });
       }
       return NextResponse.json({ error: NOT_YOURS }, { status: 409 });
     }
@@ -116,6 +118,7 @@ export async function POST(request: Request) {
     const { data: subject, error: pErr } = await supabase.from('prospects').select(SUBJECT_COLUMNS).eq('id', followUp.prospect_id).maybeSingle();
     if (pErr) throw pErr;
     if (!subject) return NextResponse.json({ error: NOT_YOURS }, { status: 409 });
+    if (subject.erased_at) return NextResponse.json({ error: ERASED_NOTE }, { status: 409 });
 
     // Already closed: the first send got through (a re-send after a lost reply), or another outcome
     // closed it (Not interested on the same prospect). What this outcome does to the prospect is

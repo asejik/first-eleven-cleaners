@@ -33,8 +33,8 @@ import { apiError } from '@/lib/api-errors';
 export const dynamic = 'force-dynamic';
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Saved = { id: string; owner_id: string | null; stage: string; duplicate_of: string | null; merged_at: string | null; merged_by: string | null; created_at: string };
-const SAVED_COLUMNS = 'id, owner_id, stage, duplicate_of, merged_at, merged_by, created_at';
+type Saved = { id: string; owner_id: string | null; stage: string; duplicate_of: string | null; merged_at: string | null; merged_by: string | null; created_at: string; erased_at: string | null };
+const SAVED_COLUMNS = 'id, owner_id, stage, duplicate_of, merged_at, merged_by, created_at, erased_at';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const CUSTOMER_NOTICE = 'Already a First Eleven customer.';
@@ -185,6 +185,8 @@ async function alreadySaved(supabase: Admin, input: ProspectInput, me: string, p
   if (!data) return null;
   // Another associate's client_id: refused, without saying whose it is
   if (data.owner_id !== me) return NextResponse.json({ error: 'This prospect couldn’t be saved.' }, { status: 409 });
+  // Erased since (a privacy request): nothing is added to it, and the phone can forget it
+  if (data.erased_at) return NextResponse.json({ saved: true, already: true, notice: 'Prospect saved.' });
   // Merged by a manager since, or added to a prospect that was then merged or passed on: the
   // record in use may be someone else's, so nothing is added to it, and the associate isn't told
   if (data.merged_at && (data.merged_by || !(await stillMine(supabase, data.duplicate_of, me)))) return NextResponse.json({ saved: true, already: true, notice: 'Prospect saved.' });
@@ -311,20 +313,21 @@ export async function GET(request: Request) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
       const { data: p, error } = await supabase
         .from('prospects')
-        .select('id, full_name, phone, email, street, unit, zip, home_key, stage, interest, created_at, owner_id, merged_at')
+        .select('id, full_name, phone, email, street, unit, zip, home_key, stage, interest, created_at, owner_id, merged_at, erased_at')
         .eq('id', id)
         .maybeSingle();
       if (error) throw error;
-      // Someone else's, or merged away: the same answer as a missing one
-      if (!p || p.owner_id !== me || p.merged_at) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+      // Someone else's, merged away or erased: the same answer as a missing one
+      if (!p || p.owner_id !== me || p.merged_at || p.erased_at) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
       const [consent, followUps, isSuppressed] = await Promise.all([
         currentConsent(supabase, [p.id]),
         supabase.from('follow_ups').select('id, due_at, channel, status, outcome, completed_at').eq('prospect_id', p.id).order('due_at', { ascending: false }).limit(20),
         suppressedIds(supabase, [p]),
       ]);
       if (followUps.error) throw followUps.error;
-      const { owner_id: _o, merged_at: _m, home_key: _k, ...prospect } = p;
+      const { owner_id: _o, merged_at: _m, home_key: _k, erased_at: _e, ...prospect } = p;
       void _o;
+      void _e;
       void _m;
       void _k;
       return NextResponse.json({
@@ -340,6 +343,7 @@ export async function GET(request: Request) {
       .select('id, full_name, stage, phone, email, street, unit, zip, home_key, created_at')
       .eq('owner_id', me)
       .is('merged_at', null)
+      .is('erased_at', null)
       .order('created_at', { ascending: false })
       .limit(LIST_LIMIT);
     if (q) {

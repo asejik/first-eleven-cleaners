@@ -62,7 +62,7 @@ export async function associateCode(supabase: Admin, associateId: string): Promi
 
 const LEAD_COLUMNS = `${SUBJECT_COLUMNS}, full_name, unit, zip, customer_id, merged_at, duplicate_of` as const;
 
-/** The prospect a token names; one merged into another since is followed to the one that's kept. */
+/** The prospect a token names; one merged into another since is followed to the one that's kept. Null once erased. */
 async function leadProspect(supabase: Admin, prospectId: string) {
   const read = async (id: string) => {
     const { data, error } = await supabase.from('prospects').select(LEAD_COLUMNS).eq('id', id).maybeSingle();
@@ -70,6 +70,7 @@ async function leadProspect(supabase: Admin, prospectId: string) {
     return data;
   };
   const found = await read(prospectId);
+  if (found?.erased_at) return null;
   if (!found?.merged_at) return found;
   const kept = found.duplicate_of ? await read(found.duplicate_of) : null;
   return kept?.merged_at ? null : kept;

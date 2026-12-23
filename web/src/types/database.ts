@@ -113,6 +113,7 @@ export type Database = {
           duplicate_of: string | null;
           merged_at: string | null;
           merged_by: string | null;
+          erased_at: string | null;
           is_test: boolean;
           created_at: string;
           updated_at: string;
@@ -139,6 +140,7 @@ export type Database = {
           duplicate_of?: string | null;
           merged_at?: string | null;
           merged_by?: string | null;
+          erased_at?: string | null;
           is_test?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -165,6 +167,7 @@ export type Database = {
           duplicate_of?: string | null;
           merged_at?: string | null;
           merged_by?: string | null;
+          erased_at?: string | null;
           is_test?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -2108,6 +2111,9 @@ export type Database = {
       };
     };
     Functions: {
+      anonymize_old_sales_records: { Args: { p_now?: string; p_limit?: number }; Returns: Json };
+      anonymize_prospect: { Args: { p_prospect_id: string; p_request_id?: string | null; p_customer_ok?: boolean }; Returns: Json };
+      export_prospect_data: { Args: { p_prospect_id: string; p_customer_ok?: boolean }; Returns: Json };
       anonymize_customer: { Args: { p_customer_id: string; p_request_id?: string | null }; Returns: Json };
       create_booking: { Args: { p: Json }; Returns: Json };
       export_customer_data: { Args: { p_customer_id: string }; Returns: Json };

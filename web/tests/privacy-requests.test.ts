@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // PR-25: privacy requests are validated, the alert email can't carry injected
@@ -89,5 +90,27 @@ describe('Privacy requests (PR-25)', () => {
     expect(existsSync('supabase/runbooks/privacy-requests.md')).toBe(true);
     const schema = readFileSync('supabase/schema.sql', 'utf8');
     expect(schema).toContain('FUNCTION public.anonymize_customer(');
+  });
+});
+
+describe('Privacy tools for prospects (20261224)', () => {
+  const sql = (f: string) => readFileSync(join(__dirname, '..', 'supabase', f), 'utf8').replace(/\r\n/g, '\n');
+  const body = (text: string, fn: string) => new RegExp(`CREATE OR REPLACE FUNCTION public\\.${fn}\\([\\s\\S]*?\\n\\$\\w*\\$;`).exec(text)?.[0];
+
+  // What they do is tested on a real Postgres (testing guide); this keeps the two files the same
+  it.each(['prospects_stay_erased', 'prospect_group', 'contact_match', 'customer_records_to_check', 'customer_prospects', 'find_person_records', 'export_prospect_data', 'erase_prospects', 'anonymize_prospect', 'anonymize_old_sales_records', 'export_customer_data', 'anonymize_customer'])(
+    '%s is the same in the migration and schema.sql, and server-only',
+    (fn) => {
+      const migration = sql('migrations/20261224_prospect_privacy.sql');
+      expect(body(migration, fn)).toBeTruthy();
+      expect(body(sql('schema.sql'), fn)).toBe(body(migration, fn));
+      // Named in the list the REVOKE loop goes through, or in a REVOKE line of its own
+      expect(migration).toMatch(new RegExp(`'${fn}\\([^']*\\)'|REVOKE EXECUTE ON FUNCTION public\\.${fn}\\(`));
+    }
+  );
+
+  it('the runbooks name the functions that exist', () => {
+    const runbook = sql('runbooks/privacy-requests.md');
+    for (const fn of ['find_person_records', 'export_prospect_data', 'anonymize_prospect']) expect(runbook).toContain(`${fn}(`);
   });
 });

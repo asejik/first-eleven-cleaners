@@ -89,7 +89,7 @@ Duplicate checks, on the server, before a prospect is created:
 3. A match with the associate's own prospect opens that prospect.
 4. A match with another associate's prospect is saved and flagged for the manager (`duplicate_of`), without showing the other associate's data.
 
-Extra columns: `duplicate_of` uuid, nullable, `merged_at` timestamptz, and `merged_by` (the manager who merged it; empty when the field app merged an associate's own repeat).
+Extra columns: `duplicate_of` uuid, nullable, `merged_at` timestamptz, `merged_by` (the manager who merged it; empty when the field app merged an associate's own repeat), and `erased_at` (their details were removed, by a privacy request or the 18-month clean-up; a trigger keeps them empty).
 
 A manager merges two flagged records with `merge_prospects()` (one transaction), or clears the flag ("Not a duplicate"):
 - The kept record keeps its associate and its details; blanks are filled from the other one.

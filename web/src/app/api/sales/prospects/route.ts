@@ -35,7 +35,8 @@ export async function GET(request: Request) {
       action: 'sales.prospects.export',
       targetType: 'prospects',
       targetId: 'csv',
-      details: { rows: file.count, search: filters.q || undefined, stage: filters.stage || undefined, duplicates_only: filters.duplicates || undefined },
+      // Not what was searched for: it's often a name, and this log can't be edited (privacy requests)
+      details: { rows: file.count, searched: Boolean(filters.q) || undefined, stage: filters.stage || undefined, duplicates_only: filters.duplicates || undefined },
       ip: getClientIp(request),
     });
     return new NextResponse(file.csv, {
