@@ -232,6 +232,13 @@ describe('My prospects (screens.md "Prospects")', () => {
     expect(miss.prospects).toHaveLength(0);
   });
 
+  it('the list marks anyone on the do-not-contact list, and shows no phone or email', async () => {
+    rows('contact_suppressions').push({ kind: 'email', value: 'maria@example.com', reason: 'opt_out', source: 'staff' });
+    const body = await (await myProspects.GET(new Request('https://x.test/api/field/prospects'))).json();
+    expect(body.prospects.find((x: { id: string }) => x.id === P1).do_not_contact).toBe(true);
+    expect(JSON.stringify(body)).not.toMatch(/example\.com|\+1214|home_key/);
+  });
+
   it('Add a follow-up: only by a channel they agreed to, once per client_id', async () => {
     const no = await (await action({ action: 'add_follow_up', date: addDaysToDate(date, 1), channel: 'email' })).json();
     expect(no.notice).toBe('No follow-up set: they didn’t agree to that.');

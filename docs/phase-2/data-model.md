@@ -116,7 +116,7 @@ A `do_not_knock` outcome adds the address to `contact_suppressions`.
 | --- | --- | --- |
 | `id` | uuid PK | |
 | `name` | varchar(120) | "Starter bag", "Door hanger", "Referral card" |
-| `unit_cost` | numeric(10,2) | Used by the M2 cost reports |
+| `unit_cost` | numeric(10,2), nullable | Used by the M2 cost reports. Empty means not set |
 | `active` | boolean | |
 
 | `material_issues` | Type | Notes |
@@ -126,11 +126,13 @@ A `do_not_knock` outcome adds the address to `contact_suppressions`.
 | `material_id` | uuid FK | |
 | `quantity` | int | ≥ 1 |
 | `associate_id` | uuid FK `customers` | Who handed it out, or who received stock |
-| `kind` | varchar(10) | `stock_in` (manager gives stock to an associate) or `handed_out` (associate gives one to a household) |
-| `prospect_id`, `visit_id` | uuid, nullable | For `handed_out` |
+| `kind` | varchar(10) | `stock_in` (manager gives stock to an associate), `handed_out` (associate gives one to a household) or `returned` (manager takes stock back, or corrects a count) |
+| `prospect_id`, `visit_id` | uuid, nullable | For `handed_out`. The address is read from them, never copied |
+| `street`, `unit`, `zip`, `home_key` | nullable | The address of a `handed_out` linked to neither |
+| `territory_id`, `is_test`, `recorded_at` | | The area, the field-test mark, and the time on the phone |
 | `created_at` | | |
 
-An associate's stock on hand is their `stock_in` minus their `handed_out`.
+An associate's stock on hand is their `stock_in` minus their `handed_out` and `returned` (the `material_stock` view). It can go below zero: a hand-out that happened is always recorded, and the manager sees "Count is off".
 
 ### `follow_ups`
 

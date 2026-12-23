@@ -1,10 +1,9 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useAddressCoverage, useCoverage, useDebounced } from '@/hooks/useCoverage';
+import { useAddressCoverage, useCoverage } from '@/hooks/useCoverage';
+import { useDoNotKnock } from '@/hooks/useDoNotKnock';
 import type { FieldQueue } from '@/lib/field-queue';
-import { addressIsUsable } from '@/lib/field-visits';
 import { VISIT_OUTCOMES, type VisitOutcome } from '@/lib/sales-visits';
 import type { ProspectStart } from './NewProspect';
 import styles from './field.module.css';
@@ -15,69 +14,44 @@ import styles from './field.module.css';
  * queue, so it's kept on the phone until the server has it. The street and ZIP stay filled in
  * for the next door; the house number is the part that changes. After "Interested", "Call back
  * later" or "Booked now", the associate can add the person as a prospect, with the address and
- * the visit filled in.
+ * the visit filled in. "Handed out a starter bag" goes with the visit (AT-6), so neither can be
+ * sent without the other.
  */
 const PROSPECT_OUTCOMES: VisitOutcome[] = ['interested', 'callback', 'booked'];
 
-export function RecordVisit({ queue, onProspect }: { queue: FieldQueue | null; onProspect: (start: ProspectStart) => void }) {
+export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: FieldQueue | null; hasStarterBag: boolean; onProspect: (start: ProspectStart) => void }) {
   const coverage = useCoverage();
   const [street, setStreetValue] = useState('');
   const [unit, setUnitValue] = useState('');
   const [zip, setZipValue] = useState('');
   const [notes, setNotes] = useState('');
+  const [bag, setBag] = useState(false);
   const [confirmDnk, setConfirmDnk] = useState(false);
   const [last, setLast] = useState('');
   const [prospectStart, setProspectStart] = useState<ProspectStart | null>(null);
   // The address and time of the last tap: a second tap on the same door within a few seconds is ignored
   const lastTap = useRef({ address: '', at: 0 });
 
-  // A new address starts fresh: "Do not knock again" has to be confirmed at this door
+  // A new address starts fresh: the bag is ticked, and "Do not knock again" confirmed, at this door
   const setStreet = (v: string) => {
     setStreetValue(v);
+    setBag(false);
     setConfirmDnk(false);
   };
   const setUnit = (v: string) => {
     setUnitValue(v);
+    setBag(false);
     setConfirmDnk(false);
   };
   const setZip = (v: string) => {
     setZipValue(v);
+    setBag(false);
     setConfirmDnk(false);
   };
 
   const zip5 = zip.replace(/\D/g, '').slice(0, 5);
-  const ready = zip5.length === 5 && addressIsUsable({ street, unit, zip: zip5 });
   const { resolution } = useAddressCoverage({ street, zip: zip5 }, coverage);
-  const address = ready ? JSON.stringify({ street: street.trim(), unit: unit.trim(), zip: zip5 }) : '';
-  const key = useDebounced(address, 500);
-  const { data: check } = useQuery<{ key: string; doNotKnock: boolean; unknown?: boolean }>({
-    queryKey: ['field', 'address-check', key],
-    queryFn: async () => {
-      // With no signal the check can't run: the door can still be recorded, with a warning
-      try {
-        const res = await fetch('/api/field/address-check', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: key,
-          signal: AbortSignal.timeout(5_000),
-        });
-        if (!res.ok) return { key, doNotKnock: false, unknown: true };
-        return { key, doNotKnock: Boolean((await res.json()).doNotKnock) };
-      } catch {
-        return { key, doNotKnock: false, unknown: true };
-      }
-    },
-    enabled: Boolean(key),
-    staleTime: 60_000,
-    retry: false,
-    // Run even when the phone says it's offline (the default pauses the query), so with no signal
-    // the 5-second limit gives "couldn't check" and the door can still be recorded
-    networkMode: 'always',
-  });
-  // Only the answer for the address on screen counts; until it's in, the outcomes wait
-  const current = check && check.key === address ? check : null;
-  const checking = ready && !current;
-  const doNotKnock = Boolean(current?.doNotKnock);
+  const { ready, address, checking, doNotKnock, unknown } = useDoNotKnock({ street, unit, zip: zip5 });
 
   const record = async (outcome: VisitOutcome, tappedAt: number) => {
     if (!queue || !ready || checking) return;
@@ -89,18 +63,20 @@ export function RecordVisit({ queue, onProspect }: { queue: FieldQueue | null; o
     if (lastTap.current.address === address && now - lastTap.current.at < 4_000) return;
     lastTap.current = { address, at: now };
     const label = VISIT_OUTCOMES.find((o) => o.key === outcome)?.label ?? outcome;
+    const gaveBag = hasStarterBag && bag;
     const where = [street.trim(), unit.trim()].filter(Boolean).join(', ');
     const item = {
       client_id: crypto.randomUUID(),
       kind: 'visit' as const,
-      label: `${where}: ${label}`,
-      payload: { street: street.trim(), unit: unit.trim() || null, zip: zip5, outcome, notes: notes.trim() || null, recorded_at: new Date().toISOString() },
+      label: `${where}: ${label}${gaveBag ? ', starter bag' : ''}`,
+      payload: { street: street.trim(), unit: unit.trim() || null, zip: zip5, outcome, notes: notes.trim() || null, starter_bag: gaveBag, recorded_at: new Date().toISOString() },
       queued_at: new Date().toISOString(),
     };
     setProspectStart(PROSPECT_OUTCOMES.includes(outcome) ? { visitClientId: item.client_id, street: street.trim(), unit: unit.trim(), zip: zip5 } : null);
     // Clear the door-specific fields at once: the associate is already walking to the next one
     setUnitValue('');
     setNotes('');
+    setBag(false);
     setConfirmDnk(false);
     setLast(`Recorded: ${item.label}`);
     await queue.add(item);
@@ -138,7 +114,7 @@ export function RecordVisit({ queue, onProspect }: { queue: FieldQueue | null; o
         served && <p className={`${styles.coverage} ${resolution.status === 'served' ? styles.served : ''}`}>{served}</p>
       )}
       {checking && <p className={styles.muted}>Checking this address…</p>}
-      {current?.unknown && <p className={styles.muted}>Couldn’t check the do-not-knock list (weak signal). Knock only if you’re sure.</p>}
+      {unknown && <p className={styles.muted}>Couldn’t check the do-not-knock list (weak signal). Knock only if you’re sure.</p>}
       <label className={styles.field}>
         Notes (optional)
         <textarea
@@ -149,6 +125,12 @@ export function RecordVisit({ queue, onProspect }: { queue: FieldQueue | null; o
           placeholder="For the service only, e.g. gate code needed. Nothing personal or sensitive."
         />
       </label>
+      {hasStarterBag && (
+        <label className={styles.check}>
+          <input type="checkbox" checked={bag} onChange={(e) => setBag(e.target.checked)} />
+          Handed out a starter bag
+        </label>
+      )}
       <div className={styles.outcomes} role="group" aria-label="Outcome">
         {VISIT_OUTCOMES.map((o) => {
           const dnk = o.key === 'do_not_knock';

@@ -103,6 +103,41 @@ test.describe('Staff tools', () => {
     await expect(page.getByText('No prospects yet.')).toBeVisible({ timeout: 15_000 });
   });
 
+  // Starter bags (AT-6, AT-9): handed out from Today with no signal, counted at once, sent later
+  test('field app: a starter bag handed out with no signal is sent when the signal returns', async ({ page, context }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.request.post('/api/field/materials', { data: {} });
+    await page.getByRole('button', { name: 'Starter bags on hand: 0' }).click();
+    await expect(page.getByRole('heading', { name: 'Starter bag' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hand out' })).toBeDisabled();
+    await context.setOffline(true);
+    await page.getByLabel('House number and street').fill('1270 Elm St');
+    await page.getByLabel('ZIP').fill('75093');
+    await page.getByLabel('How many').fill('3');
+    // A double tap is one hand-out of 3
+    await page.getByRole('button', { name: 'Hand out' }).dblclick({ timeout: 15_000 });
+    await expect(page.getByText('Handed out: 1270 Elm St: 3 × Starter bag')).toBeVisible();
+    await expect(page.getByText('1 waiting to send.', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('On hand: -3')).toBeVisible();
+    await context.setOffline(false);
+    await expect(page.getByText(/waiting to send/)).toHaveCount(0, { timeout: 20_000 });
+  });
+
+  test('field app: a visit with a starter bag', async ({ page }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Record a visit' }).click();
+    await page.getByLabel('House number and street').fill('1280 Elm St');
+    await page.getByLabel('ZIP').fill('75093');
+    await page.getByLabel('Handed out a starter bag').check();
+    await page.getByRole('button', { name: 'Interested', exact: true }).click({ timeout: 15_000 });
+    await expect(page.getByText('Recorded: 1280 Elm St: Interested, starter bag')).toBeVisible();
+    await expect(page.getByLabel('Handed out a starter bag')).not.toBeChecked();
+  });
+
   test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control/sales');
@@ -115,6 +150,11 @@ test.describe('Staff tools', () => {
     await page.getByRole('tab', { name: 'Follow-ups' }).click();
     await expect(page.getByRole('heading', { name: 'Follow-ups' })).toBeVisible();
     await expect(page.getByText('No follow-ups due in the next two weeks.')).toBeVisible();
+    await page.getByRole('tab', { name: 'Materials' }).click();
+    await expect(page.getByRole('heading', { name: 'Stock' })).toBeVisible();
+    await expect(page.getByText('No stock given yet.')).toBeVisible();
+    await expect(page.getByText('Nothing handed out this week.')).toBeVisible();
+    await expect(page.getByLabel('Name of Starter bag')).toHaveValue('Starter bag');
     await page.getByRole('tab', { name: 'Neighbourhoods' }).click();
     await expect(page.getByRole('heading', { name: 'Neighbourhoods' })).toBeVisible();
   });

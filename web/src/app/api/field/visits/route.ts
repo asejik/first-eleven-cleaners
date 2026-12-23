@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
-import { VisitSchema, isUsableHomeKey, visitTime } from '@/lib/field-visits';
+import { VisitSchema, isUsableHomeKey, visitTime, type VisitInput } from '@/lib/field-visits';
+import { saveHandOut } from '@/lib/material-store';
+import { STARTER_BAG_ID } from '@/lib/sales-materials';
 import { getSalesSwitch } from '@/lib/sales-switch';
 import { homeKey } from '@/lib/home-key';
 import { texasDate } from '@/lib/texas-time';
@@ -12,17 +14,39 @@ import { apiError } from '@/lib/api-errors';
  * field app's weak-signal queue: the same client_id sent twice is saved once, and the answer
  * says "already saved" so the phone drops it. The visit is tied to the associate's assignment
  * for that Dallas day. "Do not knock again" puts the address on the do-not-contact list.
+ * With "Handed out a starter bag" ticked, the bag comes off the associate's stock (AT-6); it
+ * shares the visit's client_id, so a re-send adds a bag the first try missed and never a second.
  */
 export const dynamic = 'force-dynamic';
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-async function alreadySaved(supabase: Admin, clientId: string, associateId: string) {
-  const { data, error } = await supabase.from('sales_visits').select('id, associate_id').eq('client_id', clientId).maybeSingle();
+type SavedVisit = { id: string; associate_id: string; territory_id: string | null; is_test: boolean; recorded_at: string };
+const SAVED_COLUMNS = 'id, associate_id, territory_id, is_test, recorded_at';
+
+/** The bag ticked on the visit. Its address is the visit's, so none is copied. */
+async function saveBag(supabase: Admin, input: VisitInput, visit: SavedVisit) {
+  if (!input.starter_bag) return;
+  await saveHandOut(supabase, {
+    client_id: input.client_id,
+    material_id: STARTER_BAG_ID,
+    quantity: 1,
+    associate_id: visit.associate_id,
+    created_by: visit.associate_id,
+    visit_id: visit.id,
+    territory_id: visit.territory_id,
+    is_test: visit.is_test,
+    recorded_at: visit.recorded_at,
+  });
+}
+
+async function alreadySaved(supabase: Admin, input: VisitInput, associateId: string) {
+  const { data, error } = await supabase.from('sales_visits').select(SAVED_COLUMNS).eq('client_id', input.client_id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
   // Another associate's client_id: refused, without saying whose it is
   if (data.associate_id !== associateId) return NextResponse.json({ error: 'This visit couldn’t be saved.' }, { status: 409 });
+  await saveBag(supabase, input, data);
   return NextResponse.json({ saved: true, already: true, id: data.id });
 }
 
@@ -41,7 +65,7 @@ export async function POST(request: Request) {
     const me = guard.caller.id;
     // Queued under another login on this phone: it waits there for its own associate
     if (visit.owner_id && visit.owner_id !== me) return NextResponse.json({ error: 'Signed in as someone else.' }, { status: 401 });
-    const repeat = await alreadySaved(supabase, visit.client_id, me);
+    const repeat = await alreadySaved(supabase, visit, me);
     if (repeat) return repeat;
 
     const recordedAt = visitTime(visit.recorded_at);
@@ -79,14 +103,15 @@ export async function POST(request: Request) {
         is_test: settings.mode === 'field_test',
         recorded_at: recordedAt,
       })
-      .select('id')
+      .select(SAVED_COLUMNS)
       .single();
     if (error) {
       // Two copies arrived at once: the other one was saved
-      if (error.code === '23505') return (await alreadySaved(supabase, visit.client_id, me)) ?? NextResponse.json({ saved: true, already: true });
+      if (error.code === '23505') return (await alreadySaved(supabase, visit, me)) ?? NextResponse.json({ saved: true, already: true });
       throw error;
     }
 
+    await saveBag(supabase, visit, saved);
     return NextResponse.json({ saved: true, id: saved.id });
   } catch (err: unknown) {
     return apiError('api/field/visits', err, 500);

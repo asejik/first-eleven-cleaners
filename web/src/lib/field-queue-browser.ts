@@ -15,6 +15,7 @@ const ENDPOINTS: Record<QueueItem['kind'], string> = {
   prospect: '/api/field/prospects',
   follow_up: '/api/field/follow-ups',
   prospect_action: '/api/field/prospect-actions',
+  hand_out: '/api/field/materials',
 };
 
 function openDb(): Promise<IDBDatabase> {
@@ -125,7 +126,7 @@ export async function readyToSignOut(): Promise<boolean> {
   if (active) await active.queue.flush().catch(() => undefined);
   const waiting = await waitingCount();
   if (waiting === 0) return true;
-  return window.confirm(`${waiting} ${waiting === 1 ? 'item hasn’t' : 'items haven’t'} been sent yet (visits, prospects or follow-ups). Sign out anyway?`);
+  return window.confirm(`${waiting} ${waiting === 1 ? 'item hasn’t' : 'items haven’t'} been sent yet (visits, prospects, follow-ups or hand-outs). Sign out anyway?`);
 }
 
 /** On sign-out: nothing from the associate is left on the phone (AT-11). */

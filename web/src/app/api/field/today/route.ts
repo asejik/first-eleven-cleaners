@@ -4,6 +4,7 @@ import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { countVisits } from '@/lib/sales-visits';
 import { openFollowUps } from '@/lib/sales-contact';
 import { addDaysToDate, texasDate, texasDayStartUtc } from '@/lib/texas-time';
+import { STARTER_BAG_ID, onHand } from '@/lib/sales-materials';
 import { apiError } from '@/lib/api-errors';
 
 /**
@@ -19,13 +20,13 @@ export async function GET(request: Request) {
     if (guard.error) return guard.error;
     const date = texasDate();
     const empty = { doors: 0, prospects: 0, bookings: 0 };
-    if (!isSalesDbConfigured()) return NextResponse.json({ date, assignment: null, progress: empty, outcomes: countVisits([]).byOutcome, followUpsDue: 0 });
+    if (!isSalesDbConfigured()) return NextResponse.json({ date, assignment: null, progress: empty, outcomes: countVisits([]).byOutcome, followUpsDue: 0, materials: [{ id: STARTER_BAG_ID, name: 'Starter bag', on_hand: 0 }] });
 
     const supabase = createAdminClient();
     const me = guard.caller.id;
     const start = texasDayStartUtc(date);
     const end = texasDayStartUtc(addDaysToDate(date, 1));
-    const [plans, visits, prospects] = await Promise.all([
+    const [plans, visits, prospects, items, stock] = await Promise.all([
       supabase
         .from('sales_assignments')
         .select('id, territory_id, neighbourhood_id, rep_code, target_doors, target_prospects, target_bookings, notes')
@@ -33,8 +34,10 @@ export async function GET(request: Request) {
         .eq('assignment_date', date),
       supabase.from('sales_visits').select('outcome').eq('associate_id', me).gte('recorded_at', start).lt('recorded_at', end).limit(1000),
       supabase.from('prospects').select('id', { count: 'exact', head: true }).eq('owner_id', me).is('merged_at', null).gte('created_at', start).lt('created_at', end),
+      supabase.from('sales_materials').select('id, name').eq('active', true).order('name'),
+      supabase.from('material_stock').select('material_id, given, handed_out, returned').eq('associate_id', me),
     ]);
-    for (const r of [plans, visits, prospects]) if (r.error) throw r.error;
+    for (const r of [plans, visits, prospects, items, stock]) if (r.error) throw r.error;
     const due = await openFollowUps(supabase, { ownerId: me, until: end, limit: 300 });
 
     const plan = (plans.data || [])[0] ?? null;
@@ -66,6 +69,10 @@ export async function GET(request: Request) {
       progress: { doors: counts.doors, prospects: prospects.count ?? 0, bookings: counts.byOutcome.booked },
       outcomes: counts.byOutcome,
       followUpsDue: due.rows.length,
+      materials: (items.data || []).map((m) => {
+        const held = (stock.data || []).find((s) => s.material_id === m.id);
+        return { id: m.id, name: m.name, on_hand: held ? onHand(held) : 0 };
+      }),
     });
   } catch (err: unknown) {
     return apiError('api/field/today', err, 500);

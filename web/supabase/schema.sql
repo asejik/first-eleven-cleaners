@@ -1664,7 +1664,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_visits_recorded ON public.sales_visits (rec
 CREATE TABLE IF NOT EXISTS public.sales_materials (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(120) NOT NULL UNIQUE,
-  unit_cost NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  unit_cost NUMERIC(10, 2) CHECK (unit_cost >= 0), -- NULL: not set
   active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -1674,13 +1674,37 @@ CREATE TABLE IF NOT EXISTS public.material_issues (
   material_id UUID NOT NULL REFERENCES public.sales_materials(id) ON DELETE RESTRICT,
   quantity INT NOT NULL CHECK (quantity >= 1),
   associate_id UUID NOT NULL REFERENCES public.customers(id) ON DELETE CASCADE,
-  kind VARCHAR(10) NOT NULL CHECK (kind IN ('stock_in', 'handed_out')),
+  kind VARCHAR(10) NOT NULL CONSTRAINT material_issues_kind_check CHECK (kind IN ('stock_in', 'handed_out', 'returned')),
   prospect_id UUID REFERENCES public.prospects(id) ON DELETE SET NULL,
   visit_id UUID REFERENCES public.sales_visits(id) ON DELETE SET NULL,
   created_by VARCHAR(255),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- 20261222_material_handouts: the address when there's no prospect or visit, and the phone's time
+  street VARCHAR(255),
+  unit VARCHAR(50),
+  zip VARCHAR(5),
+  home_key VARCHAR(200),
+  territory_id VARCHAR(10) REFERENCES public.territories(id) ON UPDATE CASCADE ON DELETE SET NULL,
+  is_test BOOLEAN NOT NULL DEFAULT false,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_material_issues_associate ON public.material_issues (associate_id, material_id);
+CREATE INDEX IF NOT EXISTS idx_material_issues_recorded ON public.material_issues (recorded_at) WHERE kind = 'handed_out';
+-- The id is fixed: the "Handed out a starter bag" tick uses it (lib/sales-materials.ts)
+INSERT INTO public.sales_materials (id, name, unit_cost)
+VALUES ('5b000000-0000-4000-8000-000000000001', 'Starter bag', NULL)
+ON CONFLICT DO NOTHING;
+CREATE OR REPLACE VIEW public.material_stock WITH (security_invoker = true) AS
+SELECT
+  associate_id,
+  material_id,
+  COALESCE(SUM(quantity) FILTER (WHERE kind = 'stock_in'), 0)::INT AS given,
+  COALESCE(SUM(quantity) FILTER (WHERE kind = 'handed_out'), 0)::INT AS handed_out,
+  COALESCE(SUM(quantity) FILTER (WHERE kind = 'returned'), 0)::INT AS returned
+FROM public.material_issues
+GROUP BY associate_id, material_id;
+REVOKE ALL ON public.material_stock FROM anon, authenticated;
+GRANT SELECT ON public.material_stock TO service_role;
 
 -- 2f. Follow-ups by phone, email or a return visit (texts wait for the A2P update)
 CREATE TABLE IF NOT EXISTS public.follow_ups (
