@@ -282,3 +282,7 @@ How they're counted (`lib/sales-report.ts`, one place for every screen):
 - **Prospects** count for whoever holds them now, so passing one on moves the count.
 - **Field-test records** count while the switch is on field test, and are left out once it's on. The payout report always counts every paid order.
 - **The associate's rank** shows only their own place and counts.
+- **Mission 1,000** (`lib/sales-overview.ts`) is every customer with an order delivered and paid, from any source, once each. Full refunds and lost chargebacks don't count.
+- **Paid customers** on the Overview are the payout report's verified first orders on field codes, for the chosen days. Driver cards are left out.
+- **Pipeline stages** count prospects that aren't merged. A prospect who books stays at Booked; Customer means they already were one when registered. "Second order" is a pickup within 21 days of the field sale's own.
+- **"Needs you"** counts what its tabs list, field-test records included, so clear the test data when the switch goes on.

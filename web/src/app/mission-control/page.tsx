@@ -37,6 +37,7 @@ import { RepsPanel } from '@/components/mission-control/RepsPanel';
 import { RepPayoutsPanel } from '@/components/mission-control/RepPayoutsPanel';
 import { MessageTestsPanel } from '@/components/mission-control/MessageTestsPanel';
 import { OrderTwoPanel } from '@/components/mission-control/OrderTwoPanel';
+import { SalesLinkCard } from '@/components/mission-control/SalesLinkCard';
 import { VanReportPanel } from '@/components/mission-control/VanReportPanel';
 import { CardReportPanel } from '@/components/mission-control/CardReportPanel';
 import { TierDownPanel } from '@/components/mission-control/TierDownPanel';
@@ -544,6 +545,7 @@ To send it out anyway, type the reason for the override (it is logged):`);
               {/* The van wrap, VAN-01 (client 2026-10-23), the $15 card per rep (2026-12-18), the reps' weekly payouts, then the order-two rate (client 2026-10-14) */}
               {activeTab === 'order_two' && (
                 <div style={{ display: 'grid', gap: '16px' }}>
+                  <SalesLinkCard />
                   <VanReportPanel />
                   <CardReportPanel />
                   <RepPayoutsPanel />

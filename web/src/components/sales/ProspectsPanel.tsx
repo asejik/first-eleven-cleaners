@@ -43,10 +43,10 @@ interface Prospect {
 const when = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' });
 const consentText = (label: string, c: Consent | null) => (c ? `${label}: ${c.granted ? 'yes' : 'no'} (${c.version}, ${when(c.at)})` : `${label}: not asked`);
 
-export function ProspectsPanel() {
+export function ProspectsPanel({ duplicatesFirst = false }: { duplicatesFirst?: boolean }) {
   const [search, setSearch] = useState('');
   const [stage, setStage] = useState('');
-  const [onlyDuplicates, setOnlyDuplicates] = useState(false);
+  const [onlyDuplicates, setOnlyDuplicates] = useState(duplicatesFirst);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const addToast = useUIStore((st) => st.addToast);
