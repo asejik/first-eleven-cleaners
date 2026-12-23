@@ -4,6 +4,7 @@ import { addDaysToDate, dayOfWeek, texasDate, texasDayStartUtc } from '@/lib/tex
 import { reportError } from '@/lib/error-reporting';
 import { territoryForZip } from '@/lib/founding';
 import { allRows } from '@/lib/supabase/all-rows';
+import { csvCell } from '@/lib/csv';
 
 /**
  * The weekly payout report (client 2026-10-14). "Verified" means captured, not booked: a
@@ -475,11 +476,6 @@ export async function writeOffChargebacks(
   }
   return { ok: true, amount, week };
 }
-
-const csvCell = (v: string | number) => {
-  const s = String(v);
-  return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"` : s;
-};
 
 /** The report as a spreadsheet (CSV). */
 export function payoutReportCsv(report: PayoutReport): string {

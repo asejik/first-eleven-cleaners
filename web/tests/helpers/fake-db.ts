@@ -182,7 +182,8 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     if (this.head) return { data: null, count: out.length, error: null } as { data: unknown; error: unknown };
     if (this.mode === 'single') return out.length === 1 ? { data: out[0], error: null } : { data: null, error: { code: 'PGRST116', message: 'not one row' } };
     if (this.mode === 'maybe') return { data: out[0] ?? null, error: null };
-    return { data: out, error: null };
+    // Like the real API: a select returns at most 1,000 rows, whatever limit() or range() asks for
+    return { data: this.op === 'select' ? out.slice(0, 1000) : out, error: null };
   }
 
   then<A = { data: unknown; error: unknown }, B = never>(

@@ -53,8 +53,14 @@ export async function POST(request: Request) {
     };
     let result: Awaited<ReturnType<typeof saveHandOut>>;
     if (input.prospect_id) {
-      const { data: prospect, error } = await supabase.from('prospects').select('id, owner_id, merged_at, territory_id').eq('id', input.prospect_id).maybeSingle();
-      if (error) throw error;
+      const read = async (id: string) => {
+        const { data, error } = await supabase.from('prospects').select('id, owner_id, merged_at, duplicate_of, territory_id').eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data;
+      };
+      let prospect = await read(input.prospect_id);
+      // Two of their own merged since: the one that was kept
+      if (prospect?.merged_at && prospect.duplicate_of && prospect.owner_id === me) prospect = await read(prospect.duplicate_of);
       if (!prospect || prospect.owner_id !== me || prospect.merged_at) {
         return NextResponse.json({ error: 'This prospect is no longer yours. Record the hand-out with the address instead.' }, { status: 409 });
       }

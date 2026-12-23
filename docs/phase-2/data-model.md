@@ -89,7 +89,14 @@ Duplicate checks, on the server, before a prospect is created:
 3. A match with the associate's own prospect opens that prospect.
 4. A match with another associate's prospect is saved and flagged for the manager (`duplicate_of`), without showing the other associate's data.
 
-Extra columns: `duplicate_of` uuid, nullable, and `merged_at` timestamptz.
+Extra columns: `duplicate_of` uuid, nullable, `merged_at` timestamptz, and `merged_by` (the manager who merged it; empty when the field app merged an associate's own repeat).
+
+A manager merges two flagged records with `merge_prospects()` (one transaction), or clears the flag ("Not a duplicate"):
+- The kept record keeps its associate and its details; blanks are filled from the other one.
+- Visits, hand-outs, follow-ups and bookings move to it. Open follow-ups go to its associate. Commission doesn't change: an order keeps its code.
+- "Do not contact" on either record wins, and covers both records' phone, email and address. Then Customer, then Booked; otherwise the kept record's stage stays, except that a follow-up still planned on the other one makes it Follow-up.
+- Consent carries over only for the same phone or email, as copies with the original date, wording and associate. The newest answer counts.
+- Refused: two different customers, or a field-test record with a real one.
 
 ### `sales_visits`
 One knock on one door.

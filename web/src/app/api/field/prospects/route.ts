@@ -33,8 +33,8 @@ import { apiError } from '@/lib/api-errors';
 export const dynamic = 'force-dynamic';
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Saved = { id: string; owner_id: string | null; stage: string; duplicate_of: string | null; merged_at: string | null; created_at: string };
-const SAVED_COLUMNS = 'id, owner_id, stage, duplicate_of, merged_at, created_at';
+type Saved = { id: string; owner_id: string | null; stage: string; duplicate_of: string | null; merged_at: string | null; merged_by: string | null; created_at: string };
+const SAVED_COLUMNS = 'id, owner_id, stage, duplicate_of, merged_at, merged_by, created_at';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const CUSTOMER_NOTICE = 'Already a First Eleven customer.';
@@ -157,12 +157,37 @@ async function finish(supabase: Admin, row: Saved, input: ProspectInput, me: str
   return scheduleFollowUp(supabase, { clientId: input.client_id, prospectId: target, ownerId: me, date: wanted.date, channel: wanted.channel, today: texasDate(visitTime(input.recorded_at)) });
 }
 
+/** The prospect a repeat was added to is still this associate's own, and not merged away since. */
+async function stillMine(supabase: Admin, id: string | null, me: string): Promise<boolean> {
+  if (!id) return false;
+  const { data, error } = await supabase.from('prospects').select('owner_id, merged_at').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data?.owner_id === me && !data.merged_at;
+}
+
+/**
+ * The match was merged away by a manager while this one was being saved: it's flagged against the
+ * record that was kept instead, as its own prospect (never added to a record that's gone).
+ */
+async function followMerge(supabase: Admin, row: Saved): Promise<Saved> {
+  if (!row.duplicate_of) return row;
+  const { data: match, error } = await supabase.from('prospects').select('merged_at, duplicate_of').eq('id', row.duplicate_of).maybeSingle();
+  if (error) throw error;
+  if (!match?.merged_at) return row;
+  const { data, error: moveErr } = await supabase.from('prospects').update({ duplicate_of: match.duplicate_of, merged_at: null }).eq('id', row.id).select(SAVED_COLUMNS).single();
+  if (moveErr) throw moveErr;
+  return data;
+}
+
 async function alreadySaved(supabase: Admin, input: ProspectInput, me: string, phone: string | null, key: string | null) {
   const { data, error } = await supabase.from('prospects').select(SAVED_COLUMNS).eq('client_id', input.client_id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
   // Another associate's client_id: refused, without saying whose it is
   if (data.owner_id !== me) return NextResponse.json({ error: 'This prospect couldn’t be saved.' }, { status: 409 });
+  // Merged by a manager since, or added to a prospect that was then merged or passed on: the
+  // record in use may be someone else's, so nothing is added to it, and the associate isn't told
+  if (data.merged_at && (data.merged_by || !(await stillMine(supabase, data.duplicate_of, me)))) return NextResponse.json({ saved: true, already: true, notice: 'Prospect saved.' });
   // Whatever the first try didn't finish
   await ensureConsent(supabase, data, input, phone, me);
   await fillMerged(supabase, data, input, phone, key);
@@ -212,7 +237,7 @@ export async function POST(request: Request) {
     // matches one already there.
     const ownMatch = !customerId ? match.merge : null;
     const stage = customerId ? 'customer' : isSuppressed ? 'do_not_contact' : 'new';
-    const { data: row, error } = await supabase
+    const { data: inserted, error } = await supabase
       .from('prospects')
       .insert({
         client_id: input.client_id,
@@ -242,6 +267,8 @@ export async function POST(request: Request) {
       if (error.code === '23505') return (await alreadySaved(supabase, input, me, phone, key)) ?? NextResponse.json({ saved: true, already: true, notice: 'Prospect saved.' });
       throw error;
     }
+
+    const row = await followMerge(supabase, inserted);
 
     // Consent straight after, in one insert (all or nothing). If it fails, the prospect is removed
     // so the phone's re-send starts clean; if even that fails, the re-send writes the consent.
