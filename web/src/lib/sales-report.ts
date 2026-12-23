@@ -207,7 +207,7 @@ export interface TeamLine {
  * One payout week (Monday to Sunday, Dallas), a line per associate. Everyone whose login the
  * sales tools are open to is listed, and anyone else with something that week.
  */
-export async function teamWeek(supabase: Admin, week: string): Promise<{ lines: TeamLine[]; testLeftOut: number; team: Set<string> }> {
+export async function teamWeek(supabase: Admin, week: string): Promise<{ lines: TeamLine[]; testLeftOut: number; team: Set<string>; sales: FieldSale[] }> {
   const from = texasDayStartUtc(week);
   const to = texasDayStartUtc(addDaysToDate(week, 7));
   const [settings, reps, payout, staff, visits, prospects] = await Promise.all([
@@ -271,7 +271,7 @@ export async function teamWeek(supabase: Admin, week: string): Promise<{ lines: 
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const out = [...lines.values()].map((l) => ({ ...l, name: names.get(l.person) ?? 'Staff member', commission: round2(l.commission), adjustment: round2(l.adjustment), owedAfter: round2(l.owedAfter) }));
   out.sort((a, b) => byResults(a, b) || a.name.localeCompare(b.name));
-  return { lines: out, testLeftOut: visits.filter((v) => !counts(v)).length + prospects.filter((p) => !counts(p)).length, team };
+  return { lines: out, testLeftOut: visits.filter((v) => !counts(v)).length + prospects.filter((p) => !counts(p)).length, team, sales: live };
 }
 
 /** Paid orders won in the field first (not driver cards), then bookings, prospects and doors. */

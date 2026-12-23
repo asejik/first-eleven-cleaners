@@ -227,11 +227,12 @@ export interface OpenFollowUp {
  * Open follow-ups due before `until`, for one associate or the whole team, with their prospect.
  * Only the ones that may still be used are returned (AT-5): nobody on the do-not-contact list,
  * no customer, and a call or email only while the person's consent for it stands. Overdue ones
- * from more than 60 days ago aren't listed.
+ * from more than 60 days ago aren't listed. The ones that can never be used are closed on the way,
+ * unless `close` is false (a report only reads).
  */
 export async function openFollowUps(
   supabase: Admin,
-  { ownerId, until, since = new Date(Date.now() - OVERDUE_LISTED_DAYS * 86_400_000).toISOString(), limit = 1000 }: { ownerId?: string; until: string; since?: string; limit?: number }
+  { ownerId, until, since = new Date(Date.now() - OVERDUE_LISTED_DAYS * 86_400_000).toISOString(), limit = 1000, close = true }: { ownerId?: string; until: string; since?: string; limit?: number; close?: boolean }
 ): Promise<{ rows: OpenFollowUp[]; limited: boolean }> {
   let query = supabase
     .from('follow_ups')
@@ -273,7 +274,7 @@ export async function openFollowUps(
     void _merged;
     rows.push({ ...f, prospect });
   }
-  for (const part of chunks(closed)) {
+  for (const part of close ? chunks(closed) : []) {
     const { error: closeErr } = await supabase.from('follow_ups').update({ status: 'cancelled', outcome: 'not_contactable', completed_at: new Date().toISOString() }).in('id', part).eq('status', 'open');
     if (closeErr) throw closeErr;
   }

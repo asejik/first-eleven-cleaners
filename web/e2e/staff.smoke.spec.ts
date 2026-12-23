@@ -171,6 +171,9 @@ test.describe('Staff tools', () => {
   test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control/sales');
+    await expect(page.getByRole('heading', { name: 'Mission 1,000' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Nothing needs you right now.')).toBeVisible();
+    await page.getByRole('tab', { name: 'Assignments' }).click();
     await expect(page.getByRole('heading', { name: /^Plan for / })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('tab', { name: 'Visits' }).click();
     await expect(page.getByRole('heading', { name: /^Visits, / })).toBeVisible();
@@ -238,6 +241,56 @@ test.describe('Staff tools', () => {
   });
 
   // Mock mode has no sales, so the APIs are answered here
+  test('Overview and Pipeline: Mission 1,000, what needs the manager, and a stage opened', async ({ page }) => {
+    await page.route('**/api/sales/overview**', (route) => {
+      const month = route.request().url().includes('period=month');
+      return route.fulfill({
+        json: {
+          period: month ? 'month' : 'week', from: month ? '2026-12-01' : '2026-12-21', to: month ? '2026-12-31' : '2026-12-27', today: '2026-12-23', tomorrow: '2026-12-24',
+          mission: { count: 214, target: 1000 }, totals: { doors: month ? 940 : 212, prospects: 31, bookings: 6, paid: 3, overdue: 2 },
+          associates: [{ person: 'a1', name: 'Ada Obi', doors: 212, prospects: 31, bookings: 6, paid: 3 }],
+          stages: [{ key: 'new', label: 'New', count: 12 }, { key: 'booked', label: 'Booked', count: 4 }],
+          needs: { duplicates: 1, overdue: 2, stock: [{ name: 'Ada Obi', item: 'Starter bag', on_hand: 3, flag: 'low' }], unplanned: ['Bo Chen'] },
+        },
+      });
+    });
+    const stages = [['new', 'New', 12], ['contacted', 'Contacted', 7], ['follow_up', 'Follow-up', 9], ['booked', 'Booked', 4], ['customer', 'Customer', 2], ['not_interested', 'Not interested', 5], ['do_not_contact', 'Do not contact', 1]];
+    await page.route('**/api/sales/pipeline**', (route) =>
+      route.fulfill({ json: { stages: stages.map(([key, label, count]) => ({ key, label, count })), testsShown: true, testLeftOut: 0, next: { won: 6, fromProspect: 4, paid: 3, second: 1, stillOpen: 1, routine: 1 } } })
+    );
+    await page.route('**/api/sales/prospects?**', (route) =>
+      route.fulfill({
+        json: {
+          limited: false,
+          prospects: route.request().url().includes('stage=booked') ? [{ id: 'p1', full_name: 'Maria Lopez', owner_name: 'Ada Obi', is_test: false, created_at: '2026-12-20T15:00:00Z', next_follow_up: null }] : [],
+        },
+      })
+    );
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await expect(page.getByRole('progressbar', { name: 'Mission 1,000' })).toHaveAttribute('aria-valuenow', '214', { timeout: 30_000 });
+    await expect(page.getByText('Ada Obi is low on Starter bag: 3 left')).toBeVisible();
+    await expect(page.getByText('New: 12 · Booked: 4')).toBeVisible();
+    await page.getByRole('button', { name: 'This month' }).click();
+    await expect(page.getByText('940', { exact: true })).toBeVisible();
+    // Nothing is wider than the screen: a wide table scrolls inside its card
+    const tooWide = () => page.locator('main').last().evaluate((el) => el.scrollWidth - document.documentElement.clientWidth);
+    expect(await tooWide()).toBeLessThanOrEqual(0);
+    await page.getByRole('tab', { name: 'Pipeline' }).click();
+    await expect(page.getByText('Nobody at this stage.')).toBeVisible();
+    await page.getByRole('button', { name: /Booked/ }).click();
+    await expect(page.getByRole('cell', { name: 'Maria Lopez' })).toBeVisible();
+    expect(await tooWide()).toBeLessThanOrEqual(0);
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await page.getByRole('button', { name: 'Review duplicates' }).click();
+    await expect(page.getByLabel(/duplicates/i)).toBeChecked();
+    await expect(page.getByRole('tab', { name: 'Prospects' })).toBeFocused();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await page.getByRole('button', { name: 'Open Assignments' }).click();
+    await expect(page.getByRole('heading', { name: /^Plan for / })).toBeVisible({ timeout: 30_000 });
+  });
+
+  // The same for the two reports
   test('Associates and Conversions: the week, past days and what became of each booking', async ({ page }) => {
     const ada = { person: 'a1', name: 'Ada Obi', codes: ['1D-W1-AO', '2D-W1-AO'], doors: 212, prospects: 31, prospectsBooked: 4, prospectsOpen: 28, bookings: 6, paid: 3, cardPaid: 0, commission: 95, adjustment: 10, owedAfter: 0 };
     await page.route('**/api/sales/associates**', (route) =>
