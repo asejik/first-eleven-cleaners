@@ -138,6 +138,35 @@ test.describe('Staff tools', () => {
     await expect(page.getByLabel('Handed out a starter bag')).not.toBeChecked();
   });
 
+  // Book with them and My QR (AT-7): the code is drawn on the phone; offline, their own code shows
+  test('field app: save a prospect and book with them, and My QR', async ({ page, context }) => {
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.request.post('/api/field/prospects', { data: {} });
+    await page.request.post('/api/field/handoff', { data: {} });
+    await page.getByRole('tab', { name: 'My QR' }).click();
+    await expect(page.getByRole('img', { name: 'QR code for booking with code 1D-W1-JM' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('tab', { name: 'New prospect' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Maria Lopez');
+    await page.getByLabel('Mobile').fill('214 555 0101');
+    await page.getByRole('button', { name: 'Save and book with them' }).click();
+    await expect(page.getByRole('heading', { name: 'Book with Maria Lopez' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('img', { name: 'QR code for Maria Lopez to book' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: '‹ Back' }).click();
+
+    await context.setOffline(true);
+    await page.getByLabel('Name', { exact: true }).fill('Sam Park');
+    await page.getByLabel('Mobile').fill('214 555 0102');
+    await page.getByRole('button', { name: 'Save and book with them' }).click();
+    await expect(page.getByText(/Sam Park is saved on this phone/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('img', { name: 'QR code for booking with code 1D-W1-JM' })).toBeVisible();
+    // Back online, it's sent and their own link takes over
+    await context.setOffline(false);
+    await expect(page.getByRole('img', { name: 'QR code for Sam Park to book' })).toBeVisible({ timeout: 40_000 });
+  });
+
   test('Sales Command Center: plan, visits and neighbourhoods', async ({ page }) => {
     await signInAs(page, 'admin');
     await page.goto('/mission-control/sales');

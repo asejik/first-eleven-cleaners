@@ -32,6 +32,7 @@ import { promoFinancialInputs, type AppliedPromo } from '@/lib/promo';
 import { normalizeRepCode, REP_CODE_PATTERN } from '@/lib/reps';
 import { INTRO_DISCOUNT, INTRO_RETURNING_LINE } from '@/lib/intro-offer';
 import { planFromQuery } from '@/lib/routine';
+import { cityForZip } from '@/lib/city-pages';
 import { bookingAddressFields, defaultAddress } from '@/lib/saved-addresses';
 import { useCustomerAddresses } from '@/hooks/useAddresses';
 import type { Address } from '@/types';
@@ -111,8 +112,11 @@ function routeDateOptions(zone: ZoneConfig | null, coverage: Coverage, zone5Runs
   return dates;
 }
 
+/** The "Book with them" link's token, for this browser tab only. */
+const LEAD_STORAGE_KEY = 'f11_booking_lead';
+
 export function useBookingState() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const addToast = useUIStore((s) => s.addToast);
 
   // Flow State (1 to 6)
@@ -244,6 +248,62 @@ export function useBookingState() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL after hydration
     setRepCode(code);
   }, []);
+
+  // An associate's "Book with them" link (/book?rep=CODE#lead=TOKEN, docs/phase-2/data-model.md):
+  // fills in the details the person gave at the door, all of them changeable. The token is taken
+  // out of the address bar at once and kept for this visit only, so a reload still works. An old
+  // or altered link fills in nothing, and the booking goes on as usual.
+  const [leadToken, setLeadToken] = useState<string | null>(null);
+  const [leadPrefill, setLeadPrefill] = useState<{ full_name: string; phone: string; email: string; street: string; unit: string; zip: string } | null>(null);
+  const [leadApplied, setLeadApplied] = useState(false);
+  /** The details came from the link: the form asks them to check them */
+  const [leadFilled, setLeadFilled] = useState(false);
+  useEffect(() => {
+    let current = true;
+    const fromLink = new URLSearchParams(window.location.hash.slice(1)).get('lead');
+    let token = fromLink;
+    try {
+      if (fromLink) sessionStorage.setItem(LEAD_STORAGE_KEY, fromLink);
+      else token = sessionStorage.getItem(LEAD_STORAGE_KEY);
+    } catch {
+      // no session storage: the link still works until a reload
+    }
+    if (!token) return;
+    // A moment later, once Next's router is listening, so its own copy of the address changes too
+    // (otherwise the Back button stops working on this page)
+    const cleaning = setTimeout(() => {
+      if (fromLink) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }, 0);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL after hydration
+    setLeadToken(token);
+    const ask = () => fetch('/api/field/handoff/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    ask()
+      .catch(() => ask()) // a dropped connection gets one more try
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (current && data?.prefill) setLeadPrefill(data.prefill);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+      clearTimeout(cleaning);
+    };
+  }, []);
+  // All of it or none, so two people's details never mix: nothing when something is already
+  // filled in, and nothing for someone signed in (their booking belongs to their account)
+  if (leadPrefill && !leadApplied && !authLoading) {
+    setLeadApplied(true);
+    if (!user && ![fullName, email, phone, street, zip].some((v) => v.trim())) {
+      setLeadFilled(true);
+      setFullName(leadPrefill.full_name);
+      setEmail(leadPrefill.email);
+      setPhone(leadPrefill.phone);
+      setStreet(leadPrefill.street);
+      setUnit(leadPrefill.unit);
+      setCity(cityForZip(leadPrefill.zip) ?? 'Dallas');
+      setZip(leadPrefill.zip);
+    }
+  }
 
   // Step 5: Card Simulator
   const [cardNumber, setCardNumber] = useState('•••• •••• •••• 4242');
@@ -604,6 +664,7 @@ export function useBookingState() {
       const payload = {
         idempotency_key: checkoutKeyRef.current ?? undefined,
         rep_code: repCode.trim() || null,
+        lead_token: leadToken,
         card_sharer_phone: showCardSharer && cardSharerPhone.trim() ? cardSharerPhone.trim() : null,
         customer: { full_name: fullName, email, phone },
         address: { street, unit, city, state: 'TX', zip, delivery_notes: deliveryNotes },
@@ -654,6 +715,7 @@ export function useBookingState() {
       checkoutKeyRef.current = null; // the next booking is a new checkout
       try {
         sessionStorage.removeItem('f11_booking_draft');
+        sessionStorage.removeItem(LEAD_STORAGE_KEY);
       } catch {
         // ignore
       }
@@ -674,6 +736,7 @@ export function useBookingState() {
 
   return {
     user,
+    leadFilled,
     addToast,
     step,
     setStep,

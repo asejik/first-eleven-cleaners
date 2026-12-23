@@ -11,6 +11,8 @@ import { FollowUps } from '@/components/field/FollowUps';
 import { HandOut, type HandOutProspect } from '@/components/field/HandOut';
 import { STARTER_BAG_ID } from '@/lib/sales-materials';
 import { MyProspects } from '@/components/field/MyProspects';
+import { BookWith, OwnQr, type BookTarget } from '@/components/field/BookWith';
+import { loadQrLibrary } from '@/components/field/QrCode';
 import fieldStyles from '@/components/field/field.module.css';
 import { useAuth } from '@/hooks/useAuth';
 import { useFieldQueue } from '@/hooks/useFieldQueue';
@@ -30,7 +32,8 @@ interface RepData {
   }>;
 }
 
-function RepDashboard() {
+/** `thisWeekOnly`: under My QR, this week's figures alone (the same ones as My earnings). */
+function RepDashboard({ thisWeekOnly = false }: { thisWeekOnly?: boolean }) {
   const { data, isLoading, error } = useQuery<RepData>({
     queryKey: ['rep_page'],
     queryFn: async () => {
@@ -51,7 +54,7 @@ function RepDashboard() {
       <p className={styles.muted}>
         Your code{data.codes.length > 1 ? 's' : ''}: {data.codes.map((c) => `${c.code}${c.active ? '' : ' (switched off)'}`).join(', ')}
       </p>
-      {data.weeks.map((w, i) => (
+      {(thisWeekOnly ? data.weeks.slice(0, 1) : data.weeks).map((w, i) => (
         <section key={w.week} className={styles.card}>
           <h2>
             {i === 0 ? 'This week so far' : 'Last week'}: ${w.total.toFixed(2)}
@@ -106,7 +109,7 @@ function RepDashboard() {
           )}
         </section>
       ))}
-      <section className={styles.card}>
+      {!thisWeekOnly && <section className={styles.card}>
         <h2>Sign-ups ({data.signups.length})</h2>
         {data.signups.length === 0 ? (
           <p className={styles.muted}>No sign-ups on your code yet.</p>
@@ -132,13 +135,13 @@ function RepDashboard() {
             </tbody>
           </table>
         )}
-      </section>
+      </section>}
     </>
   );
 }
 
 /**
- * The field app (Phase 2, docs/phase-2/screens.md): Today, Record a visit, New prospect, Follow-ups, Prospects and Starter bag, plus the earnings
+ * The field app (Phase 2, docs/phase-2/screens.md): Today, Record a visit, New prospect, Follow-ups, Prospects, Starter bag and My QR, plus the earnings
  * page that was here before. The field tabs show only when the sales switch is open to this
  * associate (/api/field/today answers); a driver with a card code, or anyone while the switch
  * is closed, sees the earnings page alone, as before.
@@ -150,6 +153,7 @@ const TABS = [
   { id: 'follow-ups', label: 'Follow-ups' },
   { id: 'prospects', label: 'Prospects' },
   { id: 'hand-out', label: 'Starter bag' },
+  { id: 'my-qr', label: 'My QR' },
   { id: 'earnings', label: 'My earnings' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -162,6 +166,7 @@ function FieldApp() {
   const [notices, setNotices] = useState<Array<{ id: string; text: string }>>([]);
   const [openProspectId, setOpenProspectId] = useState<string | null>(null);
   const [handOutFor, setHandOutFor] = useState<HandOutProspect | null>(null);
+  const [booking, setBooking] = useState<{ target: BookTarget } | null>(null);
   const openHandOut = (prospect: HandOutProspect | null) => {
     setHandOutFor(prospect);
     setTab('hand-out');
@@ -187,6 +192,10 @@ function FieldApp() {
   });
   const fieldOn = Boolean(today.data);
   const { queue, state } = useFieldQueue(fieldOn ? user?.id : null);
+  // Fetched while there's signal, so My QR still works without it
+  useEffect(() => {
+    if (fieldOn) void loadQrLibrary().catch(() => undefined);
+  }, [fieldOn]);
   const waiting = state.items.length;
   const materials = today.data?.materials ?? [];
 
@@ -221,7 +230,10 @@ function FieldApp() {
             role="tab"
             aria-selected={tab === t.id}
             className={`${fieldStyles.tab} ${tab === t.id ? fieldStyles.tabActive : ''}`}
-            onClick={() => (t.id === 'prospect' ? openProspect(null) : t.id === 'prospects' ? showProspect(null) : t.id === 'hand-out' ? openHandOut(null) : setTab(t.id))}
+            onClick={() => {
+              setBooking(null);
+              return t.id === 'prospect' ? openProspect(null) : t.id === 'prospects' ? showProspect(null) : t.id === 'hand-out' ? openHandOut(null) : setTab(t.id);
+            }}
           >
             {t.label}
           </button>
@@ -236,15 +248,25 @@ function FieldApp() {
           </button>
         </div>
       ))}
-      {tab === 'today' && today.data && (
+      {booking && <BookWith key={booking.target.id ?? booking.target.clientId} target={booking.target} ownCode={today.data?.my_code ?? null} state={state} onBack={() => setBooking(null)} />}
+      {!booking && tab === 'today' && today.data && (
         <FieldToday data={today.data} waitingItems={state.items} onRecord={() => setTab('visit')} onProspect={() => openProspect(null)} onFollowUps={() => setTab('follow-ups')} onHandOut={() => openHandOut(null)} />
       )}
-      {tab === 'visit' && <RecordVisit queue={queue} hasStarterBag={materials.some((m) => m.id === STARTER_BAG_ID)} onProspect={openProspect} />}
-      {tab === 'prospect' && <NewProspect key={start.n} queue={queue} start={start} onDone={() => setTab('visit')} />}
-      {tab === 'follow-ups' && <FollowUps queue={queue} state={state} onOpenProspect={(id) => showProspect(id)} />}
-      {tab === 'prospects' && <MyProspects queue={queue} state={state} openId={openProspectId} onOpen={setOpenProspectId} onHandOut={materials.length ? openHandOut : undefined} />}
-      {tab === 'hand-out' && <HandOut key={handOutFor?.id ?? ''} queue={queue} state={state} materials={materials} prospect={handOutFor} />}
-      {tab === 'earnings' && <RepDashboard />}
+      {!booking && tab === 'visit' && <RecordVisit queue={queue} hasStarterBag={materials.some((m) => m.id === STARTER_BAG_ID)} onProspect={openProspect} />}
+      {!booking && tab === 'prospect' && <NewProspect key={start.n} queue={queue} start={start} onDone={() => setTab('visit')} onBook={(p) => setBooking({ target: p })} />}
+      {!booking && tab === 'follow-ups' && <FollowUps queue={queue} state={state} onOpenProspect={(id) => showProspect(id)} />}
+      {!booking && tab === 'prospects' && <MyProspects queue={queue} state={state} openId={openProspectId} onOpen={setOpenProspectId} onHandOut={materials.length ? openHandOut : undefined} onBook={(p) => setBooking({ target: p })} />}
+      {!booking && tab === 'hand-out' && <HandOut key={handOutFor?.id ?? ''} queue={queue} state={state} materials={materials} prospect={handOutFor} />}
+      {!booking && tab === 'my-qr' && (
+        <>
+          <section className={fieldStyles.card} aria-labelledby="my-qr">
+            <h2 id="my-qr">My QR</h2>
+            <OwnQr code={today.data?.my_code ?? null} />
+          </section>
+          <RepDashboard thisWeekOnly />
+        </>
+      )}
+      {!booking && tab === 'earnings' && <RepDashboard />}
     </>
   );
 }

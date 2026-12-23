@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FieldQueue } from '@/lib/field-queue';
 import { addressIsUsable } from '@/lib/field-visits';
 import { toE164 } from '@/lib/phone';
@@ -30,7 +30,7 @@ export interface ProspectStart {
  * follow-up on a channel they agreed to. Saved through the weak-signal queue; the server's answer
  * ("Already a First Eleven customer", for one) is shown by the field app when it arrives.
  */
-export function NewProspect({ queue, start, onDone }: { queue: FieldQueue | null; start: ProspectStart; onDone: () => void }) {
+export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueue | null; start: ProspectStart; onDone: () => void; onBook: (prospect: { clientId: string; name: string }) => void }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -43,6 +43,14 @@ export function NewProspect({ queue, start, onDone }: { queue: FieldQueue | null
   const [followChannel, setFollowChannel] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
+  // Left for another tab while saving: "book with them" must not open over what's shown there
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   const today = texasDate();
   const phoneE164 = phone.trim() ? toE164(phone) : null;
@@ -62,7 +70,7 @@ export function NewProspect({ queue, start, onDone }: { queue: FieldQueue | null
     followDate && !channel && 'Choose how to follow up, or clear the date.',
   ].filter(Boolean) as string[];
 
-  const save = async () => {
+  const save = async (thenBook = false) => {
     if (!queue || problems.length || saving) return;
     setSaving(true);
     const item = {
@@ -93,11 +101,14 @@ export function NewProspect({ queue, start, onDone }: { queue: FieldQueue | null
     setConsent({ phone: false, email: false });
     setFollowDate('');
     setFollowChannel('');
+    const adding = queue.add(item);
     try {
-      await queue.add(item);
+      // Booking with them needs the prospect on the server first; on a slow signal, don't keep them waiting
+      await (thenBook ? Promise.race([adding, new Promise((done) => setTimeout(done, 4000))]) : adding);
     } finally {
       setSaving(false);
     }
+    if (thenBook && onScreen.current) onBook({ clientId: item.client_id, name: item.label });
   };
 
   return (
@@ -191,6 +202,9 @@ export function NewProspect({ queue, start, onDone }: { queue: FieldQueue | null
       {problems.length > 0 && (name || phone || email) && <p className={styles.muted}>{problems[0]}</p>}
       <button type="button" className={styles.bigButton} disabled={!queue || problems.length > 0 || saving} onClick={() => void save()}>
         Save prospect
+      </button>
+      <button type="button" className={styles.secondaryButton} disabled={!queue || problems.length > 0 || saving} onClick={() => void save(true)}>
+        Save and book with them
       </button>
       {saved && (
         <p className={styles.saved} role="status">

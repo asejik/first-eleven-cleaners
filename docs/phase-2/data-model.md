@@ -244,18 +244,19 @@ Contacts are a name, role, phone, email and a consent link. An activity is a dat
 | `/api/field/prospects` | associate | Register or update their own prospects; duplicate check |
 | `/api/field/materials` | associate | Hand out a bag |
 | `/api/field/follow-ups` | associate | Their own follow-ups |
-| `/api/field/handoff` | associate | Make a signed booking link for a prospect |
+| `/api/field/handoff` | associate | Make a signed booking link for a prospect, or email it |
+| `/api/field/handoff/resolve` | anyone with a valid link | The details the booking form fills in; nothing once they've booked or asked not to be contacted |
 | `/api/sales/*` | sales manager, admin | Overview, pipeline, assignments, prospects, materials, follow-ups, associates, conversions, duplicates |
 | `/api/sales/costs`, `/api/sales/reports`, `/api/sales/partnerships` | sales manager, admin (M2) | Costs, reports, partnerships |
 | `/api/bookings` | unchanged path | Reads an optional hand-off token to stamp `orders.prospect_id` and move the prospect to `booked` |
 
 ## Booking hand-off
 
-1. The associate taps "Book now" on a prospect.
-2. `/api/field/handoff` returns `/book?rep=CODE&lead=TOKEN`. The token is signed (HMAC with a server secret), carries the prospect id, and expires after 14 days.
+1. The associate taps "Book with them" on a prospect.
+2. `/api/field/handoff` returns `/book?rep=CODE#lead=TOKEN`. The token is signed (HMAC with a server secret), carries the prospect id, and expires after 14 days. It sits after the "#", which browsers never send to a server, and the form takes it out of the address bar at once, because it opens someone's contact details.
 3. The booking form reads the token through `/api/field/handoff/resolve` and fills in the name, phone, email and address. The person can change any of it. Prices, minimums, the $15 offer and the card hold all run exactly as today. Nothing in the payment path changes.
-4. `/api/bookings` checks the token. If it's valid, it stamps `orders.prospect_id`, links `prospects.customer_id`, and sets the stage to `booked`. An invalid or expired token is ignored: the booking still goes through, attributed by the rep code.
-5. With email consent, the associate can email the same link to the prospect to book later. Texting it waits for the registration.
+4. `/api/bookings` checks the token. If it's valid, and the booking's phone or email is the prospect's own, it stamps `orders.prospect_id`, links `prospects.customer_id`, sets the stage to `booked`, and closes the open follow-ups. A link passed on to a neighbour is a booking for the associate's code, not for this prospect. When the person is signed in, their account's own phone or email is compared, and only the first booking from a link counts. An invalid or expired token is ignored: the booking still goes through, attributed by the rep code.
+5. With email consent, the associate can email the same link to the prospect to book later, once a day at most. It's off until `SALES_EMAIL_POSTAL_ADDRESS` is set: US rules require a postal address and a way to opt out in this kind of email. Texting it waits for the registration.
 
 ## Reports (Milestone 1 conversion figures)
 

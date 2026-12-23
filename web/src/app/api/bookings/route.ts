@@ -54,6 +54,7 @@ import { ensureAuthUser } from '@/lib/passwordless';
 import { claimFounding, founderStatus, planDiscountFor, FOUNDER_HEAD_START_DAYS } from '@/lib/founding';
 import { checkReferralForBooking, findCardSharer, recordReferral, referrerForCode, REFERRAL_AMOUNT } from '@/lib/referrals';
 import { findActiveRep, normalizeRepCode, parseRepCode, stampRepCode } from '@/lib/reps';
+import { linkBookingToLead } from '@/lib/sales-handoff';
 import { INTRO_DISCOUNT, isFirstOrderCustomer } from '@/lib/intro-offer';
 import { bookingAttribution, stampMarketingSource } from '@/lib/marketing-source';
 import { orderTwoDiscountFor } from '@/lib/order-two';
@@ -132,6 +133,9 @@ const BookingSchema = z.object({
   // "Who gave you this card?" (client 2026-12-18): the sharer's mobile number, optional. Only
   // looked up, never stored; the booking never says whether it matched.
   card_sharer_phone: z.string().max(30).optional().nullable(),
+  // The "Book with them" link this booking came from (Phase 2, lib/sales-handoff.ts). Only links
+  // the order to the prospect; a wrong or old one is ignored.
+  lead_token: z.string().max(200).optional().nullable().catch(null),
 });
 
 /** Bookings per pickup window per day. */
@@ -946,6 +950,16 @@ export async function POST(request: Request) {
                 if (rep) await stampRepCode(supabase, { code: rep.code, customerId, orderId: insertedOrder.id });
               } catch (repErr) {
                 reportError('api/bookings', repErr, { details: `Order ${insertedOrder.id}: rep code not stamped` });
+              }
+            }
+
+            // Booked from an associate's "Book with them" link (Phase 2, AT-7): the order and the
+            // prospect are tied together. Never blocks the booking.
+            if (validated.lead_token) {
+              try {
+                await linkBookingToLead(supabase, { token: validated.lead_token, orderId: insertedOrder.id, customerId, signedIn: Boolean(signedInCustomerId), email: validated.customer.email, phone: validated.customer.phone });
+              } catch (leadErr) {
+                reportError('api/bookings', leadErr, { details: `Order ${insertedOrder.id}: not linked to its prospect` });
               }
             }
 
