@@ -8,8 +8,8 @@ import { texasDate } from '@/lib/texas-time';
 /**
  * The team's prospects, for the Prospects tab and its CSV (docs/phase-2/screens.md "Prospects",
  * AT-3, AT-4). Server only, sales managers and the owner. Both use the same search and filters,
- * so the file holds what the screen shows, without the screen's limit. Merged records are left
- * out. The search runs in the database (name, email, street, phone digits); consent and
+ * so the file holds what the screen shows, without the screen's limit. Merged records and erased
+ * people are left out. The search runs in the database (name, email, street, phone digits); consent and
  * follow-ups are read in chunks, under the 1,000-row limit per request.
  */
 type Admin = ReturnType<typeof createAdminClient>;
@@ -38,7 +38,7 @@ export function prospectFilters(params: URLSearchParams): ProspectFilters {
 
 /** One page of matching prospects, the newest first (the id settles ties, so pages never overlap). */
 async function readPage(supabase: Admin, f: ProspectFilters, from: number, to: number) {
-  let query = supabase.from('prospects').select(COLUMNS).is('merged_at', null).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+  let query = supabase.from('prospects').select(COLUMNS).is('merged_at', null).is('erased_at', null).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
   if (f.stage) query = query.eq('stage', f.stage);
   if (f.duplicates) query = query.not('duplicate_of', 'is', null);
   if (f.q) {

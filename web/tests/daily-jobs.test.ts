@@ -13,9 +13,11 @@ const writes: Array<{ table: string; op: string; values: Row; filters: Row }> = 
 /** Rows a select on each table returns (filters are not applied: each test sets what matches) */
 const selectRows: Record<string, Row[]> = {};
 let singleRow: Record<string, Row | null> = {};
+const rpc = vi.fn<(...call: unknown[]) => Promise<{ data: unknown; error: unknown }>>(async () => ({ data: { people: 0, visits: 0, hand_outs: 0 }, error: null }));
 
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
+    rpc,
     from: (table: string) => {
       let op = 'select';
       let values: Row = {};
@@ -216,7 +218,18 @@ describe('Daily job route', () => {
     stubSquare({});
     const res = await call('Bearer a-very-long-random-cron-secret-1234');
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, holds: { placed: 0, declined: 0 } });
+    expect(await res.json()).toMatchObject({ ok: true, holds: { placed: 0, declined: 0 }, retention: { people: 0 } });
+    expect(rpc).toHaveBeenCalledWith('anonymize_old_sales_records', {});
+  });
+
+  it('a failed clean-up of old sales records is reported and stops nothing else', async () => {
+    process.env.CRON_SECRET = 'a-very-long-random-cron-secret-1234';
+    stubSquare({});
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'no such function' } });
+    const res = await call('Bearer a-very-long-random-cron-secret-1234');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, holds: { placed: 0 }, retention: { failed: true } });
+    expect(reportError).toHaveBeenCalledWith('api/cron/daily', expect.anything(), { details: 'Old sales records not anonymised' });
   });
 
   it('is scheduled daily in vercel.json', () => {

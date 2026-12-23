@@ -21,9 +21,13 @@ export interface ContactSubject {
   email: string | null;
   street: string | null;
   home_key: string | null;
+  /** Their details were deleted (a privacy request): nothing can be done with the record any more */
+  erased_at?: string | null;
 }
+/** What an associate sees when something they did offline arrives after that. */
+export const ERASED_NOTE = 'This person’s details were deleted at their request or for age, so this wasn’t saved. If they asked not to be contacted, tell the office.';
 export type CurrentConsent = { phone: boolean; email: boolean };
-export const SUBJECT_COLUMNS = 'id, stage, phone, email, street, home_key';
+export const SUBJECT_COLUMNS = 'id, stage, phone, email, street, home_key, erased_at';
 
 const CHUNK = 100;
 const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, i * CHUNK + CHUNK));
@@ -106,6 +110,7 @@ export async function scheduleFollowUp(
   const { data: subject, error: readErr } = await supabase.from('prospects').select(SUBJECT_COLUMNS).eq('id', prospectId).maybeSingle();
   if (readErr) throw readErr;
   if (!subject) return null;
+  if (subject.erased_at) return ERASED_NOTE;
   if (subject.stage === 'customer') return null;
   if (date < today || date > addDaysToDate(today, FOLLOW_UP_MAX_DAYS)) return `No follow-up set: choose a day in the next ${FOLLOW_UP_MAX_DAYS} days.`;
   const [consent, blocked] = await Promise.all([currentConsent(supabase, [subject.id]), suppressedIds(supabase, [subject])]);
@@ -194,9 +199,10 @@ async function wasTheirs(supabase: Admin, prospectId: string, me: string): Promi
 /**
  * "Do not contact" from an associate for a prospect that has since been passed on or merged (it
  * waited on their phone with no signal, say): it still counts, on the record that's in use, and
- * covers the details of the ones merged into it. Returns false when the prospect was never theirs, and changes nothing.
+ * covers the details of the ones merged into it. Returns false when the
+ * prospect was never theirs, and 'erased' when the details are gone; both change nothing.
  */
-export async function lateDoNotContact(supabase: Admin, prospectId: string, me: string, source: string): Promise<boolean> {
+export async function lateDoNotContact(supabase: Admin, prospectId: string, me: string, source: string): Promise<boolean | 'erased'> {
   const read = async (id: string) => {
     const { data, error } = await supabase.from('prospects').select(`${SUBJECT_COLUMNS}, owner_id, merged_at, duplicate_of`).eq('id', id).maybeSingle();
     if (error) throw error;
@@ -206,6 +212,8 @@ export async function lateDoNotContact(supabase: Admin, prospectId: string, me: 
   if (!subject) return false;
   if (subject.owner_id !== me && !(await wasTheirs(supabase, subject.id, me))) return false;
   const kept = subject.merged_at && subject.duplicate_of ? await read(subject.duplicate_of) : null;
+  // Erased since: there's nothing left to put on the list
+  if ((kept ?? subject).erased_at) return 'erased';
   await markDoNotContact(supabase, kept ?? subject, { id: me, method: 'in_person', source });
   return true;
 }

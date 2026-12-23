@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
 import { ProspectActionSchema } from '@/lib/sales-prospects';
-import { SUBJECT_COLUMNS, lateDoNotContact, markDoNotContact, scheduleFollowUp } from '@/lib/sales-contact';
+import { ERASED_NOTE, SUBJECT_COLUMNS, lateDoNotContact, markDoNotContact, scheduleFollowUp } from '@/lib/sales-contact';
 import { visitTime } from '@/lib/field-visits';
 import { texasDate } from '@/lib/texas-time';
 import { apiError } from '@/lib/api-errors';
@@ -41,10 +41,13 @@ export async function POST(request: Request) {
     let subject = await read(input.prospect_id);
     // Two of their own merged since: the one that was kept
     if (subject?.merged_at && subject.duplicate_of && subject.owner_id === me) subject = await read(subject.duplicate_of);
+    if (subject?.owner_id === me && subject.erased_at) return NextResponse.json({ error: ERASED_NOTE }, { status: 409 });
     if (!subject || subject.owner_id !== me || subject.merged_at) {
       // Passed on or merged while this waited on the phone: "Do not contact" is never lost
-      if (input.action === 'do_not_contact' && (await lateDoNotContact(supabase, input.prospect_id, me, 'field_prospect'))) {
-        return NextResponse.json({ saved: true, notice: DNC_DONE });
+      if (input.action === 'do_not_contact') {
+        const late = await lateDoNotContact(supabase, input.prospect_id, me, 'field_prospect');
+        if (late === 'erased') return NextResponse.json({ error: ERASED_NOTE }, { status: 409 });
+        if (late) return NextResponse.json({ saved: true, notice: DNC_DONE });
       }
       return NextResponse.json({ error: 'This prospect is no longer yours: it may have been passed to someone else.' }, { status: 409 });
     }

@@ -46,19 +46,14 @@
 
 **After:**
 1. Fix what came up, then run the full acceptance list in milestones.md.
-2. Mark the test records:
-   - Any prospect or visit created only to test is marked as test data.
-   - Real prospects collected during the field test are kept. They're real people who gave consent.
-3. Clean up with the runbook below.
-4. The owner signs off. The switch stays on.
+2. Clean up with the runbook below. Real prospects collected during the field test are kept. They're real people who gave consent.
+3. The owner signs off. The switch goes to On.
 
 ## Runbook: clearing sales test data
 
-To be written as `web/supabase/runbooks/clear-sales-test-data.md` during Milestone 1, following the existing `clear-test-orders.md`:
-1. Export the rows to be removed to a file outside git, and delete that file once checked.
-2. Remove the test prospects' visits, follow-ups, material issues and consent records, then the prospects themselves. Keep suppressions unless they were made only by a test.
-3. Unlink any test order from its prospect (`orders.prospect_id`), and clear the order itself with `clear-test-orders.md`.
-4. Check the counts on the Overview.
+[clear-sales-test-data.md](../../web/supabase/runbooks/clear-sales-test-data.md). Everything saved during "Field test" is marked as test, real people included, so:
+- after the developer's own test, everything marked is deleted (Part A);
+- after the real field test, only the listed leftovers are deleted and the rest become real (Part B), right after the switch goes to On.
 
 ## If something goes wrong after launch
 

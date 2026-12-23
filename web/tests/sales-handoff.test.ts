@@ -282,6 +282,13 @@ describe('Opening the link (AT-7, AT-8)', () => {
     db.tables.contact_suppressions.push({ kind: 'address', value: '1234 elm st|75093' });
     expect((await open(leadToken(P1))).data).toEqual({ prefill: null });
   });
+  it('opens empty once the person has been erased, and no new link can be made', async () => {
+    const token = leadToken(P1);
+    Object.assign(p1(), { full_name: 'Deleted person', phone: null, email: null, street: null, home_key: null, erased_at: EARLIER });
+    expect((await open(token)).data).toEqual((await open(leadToken(CLIENT))).data);
+    expect((await make()).status).toBe(404);
+  });
+
   it('one link opened over and over is stopped; other people on the same network are not', async () => {
     for (let i = 0; i < 20; i++) await open(leadToken(P1));
     expect((await open(leadToken(P1))).status).toBe(429);

@@ -66,11 +66,15 @@ A suppression is never removed automatically. Only a new, explicit consent from 
   - No birthdays, ID numbers or photos of people.
   - Notes are for the service ("has a dog", "gate code needed"). The associate is reminded not to write anything sensitive.
 - **Access:** see access.md. An associate sees only their own prospects. Managers see the team's.
-- **Retention (proposed):**
-  - A prospect who never books and hasn't been contacted for 18 months is anonymised by the daily job.
-  - Visits without a prospect keep only the address and outcome for 24 months.
+- **Retention** (`anonymize_old_sales_records()`, run by the daily job):
+  - A prospect who never books and hasn't been contacted for 18 months is anonymised. Contact means a visit, hand-out, follow-up or consent.
+  - Visits and hand-outs without a prospect lose their address and notes after 24 months. The outcome, ZIP and date stay for the reports.
   - Suppressions and consent records are kept as long as they're needed to prove the opt-out.
-- **Privacy requests:** `export_customer_data()` and `anonymize_customer()` are extended to cover prospects matched by phone or email, and the runbook is updated.
+- **Privacy requests** (`web/supabase/runbooks/privacy-requests.md`):
+  - A prospect: `find_person_records()`, `export_prospect_data()` and `anonymize_prospect()`.
+  - A customer: `export_customer_data()` and `anonymize_customer()` also cover their prospect records (linked, or the same phone or email) and waitlist entries.
+  - An erased record (`prospects.erased_at`) is in no list or CSV, and a late update from a phone can't bring anything back.
+  - Erasing doesn't put anyone on the do-not-contact list, and doesn't take anyone off it.
 - **On the phone:**
   - The field app keeps only unsent items, in browser storage tied to the signed-in associate, wiped on sign-out (see weak-signal.md).
   - The service worker still never stores private pages.

@@ -7,6 +7,7 @@ import { createRoutinePickups } from '@/lib/routine-pickups';
 import { sendOrderTwoNudges } from '@/lib/order-two-nudge';
 import { getCoverage } from '@/lib/coverage-settings';
 import { apiError } from '@/lib/api-errors';
+import { anonymizeOldSalesRecords } from '@/lib/sales-retention';
 import { reportError } from '@/lib/error-reporting';
 
 /**
@@ -41,7 +42,12 @@ export async function GET(request: Request) {
       reportError('api/cron/daily', err, { details: 'Day 6 order-two nudges not sent' });
       return { sent: 0, failed: true };
     });
-    return NextResponse.json({ ok: true, routes, routine, holds, expiredHolds, ladder, quotes, orderTwo });
+    // Old field-sales records lose who they were about (docs/phase-2/consent-and-privacy.md "Retention")
+    const retention = await anonymizeOldSalesRecords(supabase).catch((err) => {
+      reportError('api/cron/daily', err, { details: 'Old sales records not anonymised' });
+      return { failed: true };
+    });
+    return NextResponse.json({ ok: true, routes, routine, holds, expiredHolds, ladder, quotes, orderTwo, retention });
   } catch (err: unknown) {
     return apiError('api/cron/daily', err, 500);
   }

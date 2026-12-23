@@ -314,3 +314,33 @@ describe('Review fixes: the right person, nothing lost half way', () => {
     expect((await getList('?q=' + encodeURIComponent('x),stage.eq.new,(full_name'))).status).toBe(200);
   });
 });
+
+describe('Erased people (privacy requests and the 18 months)', () => {
+  const erase = (row: Record<string, unknown>) =>
+    Object.assign(row, { full_name: 'Deleted person', phone: null, email: null, street: null, unit: null, home_key: null, interest: null, erased_at: '2026-12-24T12:00:00Z' });
+
+  it('a late re-send from the phone is accepted, so it leaves the queue, and brings nothing back', async () => {
+    await post(prospect());
+    erase(rowsOf('prospects')[0]);
+    const consents = rowsOf('consent_records').length;
+    const res = await post(prospect({ follow_up: { date: addDaysToDate(date, 1), channel: 'phone' } }));
+    expect(res.status).toBeLessThan(300);
+    expect(rowsOf('prospects')).toHaveLength(1);
+    expect(rowsOf('prospects')[0]).toMatchObject({ full_name: 'Deleted person', phone: null, email: null });
+    expect(rowsOf('consent_records')).toHaveLength(consents);
+    expect(rowsOf('follow_ups')).toHaveLength(0);
+  });
+
+  it('is in neither the associate’s prospects nor the team list', async () => {
+    await post(prospect());
+    const id = String(rowsOf('prospects')[0].id);
+    const mine = async (q = '') => prospects.GET(new Request(`https://x.test/api/field/prospects${q}`));
+    expect(JSON.stringify(await (await mine()).json())).toContain(id);
+    erase(rowsOf('prospects')[0]);
+    expect(JSON.stringify(await (await mine()).json())).not.toContain(id);
+    expect((await mine(`?id=${id}`)).status).toBe(404);
+    who.role = 'sales_manager';
+    who.id = MANAGER;
+    expect(JSON.stringify(await (await getList()).json())).not.toContain(id);
+  });
+});
