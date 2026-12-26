@@ -1,6 +1,6 @@
 # Consent and privacy
 
-**This is a design, not legal advice.** First Eleven Cleaners approves the consent wording and the retention periods before Milestone 1 is accepted.
+**This is a design, not legal advice.** First Eleven Cleaners approved the consent wording and the retention periods on 2026-12-26.
 
 ## Two kinds of message, kept apart
 
@@ -24,17 +24,17 @@
 
 ## Capturing consent at the door
 
-1. The associate registers the prospect, then turns the phone to them or reads out the consent sentence.
+1. The associate registers the prospect, then hands them the phone. The person reads the sentence and ticks the boxes themselves.
 2. Each channel is its own tick box, unticked by default:
    - "Call me about First Eleven Cleaners"
    - "Email me offers and reminders"
    - "Text me offers" (shown but disabled until texts are approved)
-3. Saving writes one `consent_records` row per channel. Each row holds: granted, the wording version, `method = in_person`, the associate, and the time.
+3. Saving writes one `consent_records` row per channel. Each row holds: granted, the wording version on the phone's screen (so a prospect saved offline keeps the wording the person saw), `method = in_person`, the associate, and the time.
 4. With no box ticked, the prospect can still be saved, but no follow-up can be scheduled on any channel.
 
-**Draft wording, version `2027-01`, to be approved:**
+**Approved wording, version `2027-01.2`** (the draft was `2027-01`; the text-message part is finalized when the text registration is done):
 
-> By ticking a box, you agree that First Eleven Cleaners may contact you by that method about our service and offers. Consent is not required to buy. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.
+> By ticking a box, you agree that First Eleven Cleaners may contact you by that method, at the number or email you gave us, about our service and offers. Consent is not a condition of purchase. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.
 
 ## Opting out and the do-not-contact list
 

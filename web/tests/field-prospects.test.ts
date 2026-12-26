@@ -23,7 +23,7 @@ vi.mock('@/lib/sales-access', () => ({
 vi.mock('@/lib/sales-switch', () => ({ getSalesSwitch: async () => ({ mode: sw.mode, testers: [] }) }));
 
 const { texasDate, addDaysToDate, texasDayStartUtc } = await import('@/lib/texas-time');
-const { CONSENT_VERSION, followUpChannels } = await import('@/lib/sales-prospects');
+const { CONSENT_SENTENCE, CONSENT_VERSION, CONSENT_WORDINGS, followUpChannels } = await import('@/lib/sales-prospects');
 const prospects = await import('@/app/api/field/prospects/route');
 const list = await import('@/app/api/sales/prospects/route');
 
@@ -45,6 +45,7 @@ const prospect = (over: Record<string, unknown> = {}) => ({
   zip: '75093',
   interest: 'dry_cleaning',
   consent: { phone: true, email: true },
+  consent_version: CONSENT_VERSION,
   follow_up: null,
   ...over,
 });
@@ -110,6 +111,30 @@ describe('Saving a prospect with consent (AT-3)', () => {
       expect.objectContaining({ prospect_id: p.id, channel: 'email', granted: true, wording_version: CONSENT_VERSION, method: 'in_person', captured_by: ADA }),
     ]);
     expect(rowsOf('consent_records').every((c) => typeof c.created_at === 'string')).toBe(true);
+  });
+
+  it('the approved wording is on screen, and the draft stays on file under its own version', () => {
+    expect(CONSENT_VERSION).toBe('2027-01.2');
+    expect(CONSENT_SENTENCE).toBe(
+      'By ticking a box, you agree that First Eleven Cleaners may contact you by that method, at the number or email you gave us, about our service and offers. Consent is not a condition of purchase. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.'
+    );
+    expect(CONSENT_WORDINGS['2027-01']).toBe(
+      'By ticking a box, you agree that First Eleven Cleaners may contact you by that method about our service and offers. Consent is not required to buy. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.'
+    );
+  });
+
+  it('records the wording the person saw: a prospect saved on an older screen keeps the older version', async () => {
+    const older = prospect({ consent_version: undefined }); // left out of the JSON
+    expect((await post(older)).status).toBe(200);
+    expect(rowsOf('consent_records').map((c) => c.wording_version)).toEqual(['2027-01', '2027-01']);
+    // Sent again after the wording changed: still once, still the older version
+    expect((await post(older)).status).toBe(200);
+    expect(rowsOf('consent_records').map((c) => c.wording_version)).toEqual(['2027-01', '2027-01']);
+  });
+
+  it('refuses a wording version that doesn’t exist', async () => {
+    expect((await post(prospect({ consent_version: 'made-up' }))).status).toBe(400);
+    expect(rowsOf('consent_records')).toHaveLength(0);
   });
 
   it('no box ticked: saved, the "no" is recorded, and no follow-up can be scheduled on any channel', async () => {

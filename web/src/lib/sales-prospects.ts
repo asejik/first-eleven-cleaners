@@ -4,13 +4,22 @@ import { z } from 'zod';
  * New prospect (docs/phase-2/screens.md, consent-and-privacy.md, AT-3, AT-4). Browser-safe: the
  * field app's form and the server share these rules and words.
  *
- * The consent sentence is a draft, version 2027-01, until First Eleven Cleaners approves it
- * (before Milestone 1 is accepted). Changing the words means a new version, so every consent
- * record keeps saying which sentence the person was shown.
+ * The consent sentence was approved by First Eleven Cleaners on 2026-12-26. Changing the words
+ * means a new version: add it here, never edit or remove an old one, so every consent record
+ * keeps saying which sentence the person was shown.
  */
-export const CONSENT_VERSION = '2027-01';
-export const CONSENT_SENTENCE =
-  'By ticking a box, you agree that First Eleven Cleaners may contact you by that method about our service and offers. Consent is not required to buy. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.';
+export const CONSENT_WORDINGS = {
+  /** The draft, before the client's edits */
+  '2027-01':
+    'By ticking a box, you agree that First Eleven Cleaners may contact you by that method about our service and offers. Consent is not required to buy. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.',
+  '2027-01.2':
+    'By ticking a box, you agree that First Eleven Cleaners may contact you by that method, at the number or email you gave us, about our service and offers. Consent is not a condition of purchase. You can opt out at any time by telling us, replying STOP to a text, or using the unsubscribe link in any email.',
+} as const;
+export type ConsentVersion = keyof typeof CONSENT_WORDINGS;
+const CONSENT_VERSIONS = Object.keys(CONSENT_WORDINGS) as [ConsentVersion, ...ConsentVersion[]];
+
+export const CONSENT_VERSION: ConsentVersion = '2027-01.2';
+export const CONSENT_SENTENCE = CONSENT_WORDINGS[CONSENT_VERSION];
 
 /** One tick box per channel, unticked by default. Texts are shown but off until the text registration covers marketing. */
 export const CONSENT_CHANNELS = [
@@ -84,6 +93,8 @@ export const ProspectSchema = z
       .refine((v) => v === null || /^\d{5}$/.test(v), 'zip'),
     interest: z.enum(INTEREST_KEYS).nullable().optional(),
     consent: z.object({ phone: z.boolean(), email: z.boolean() }),
+    /** The wording on the phone's screen. Only the first form (the draft wording) didn't send it. */
+    consent_version: z.enum(CONSENT_VERSIONS).default('2027-01'),
     follow_up: z
       .object({
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

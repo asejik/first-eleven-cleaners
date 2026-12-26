@@ -49,7 +49,7 @@ You need:
 ## 4. Prospects and consent (Ada, then Bo)
 
 18. [ ] Ada: record "Interested", then "Add them as a prospect". The address is carried over. Mobile `(214) 555-0101`, an email you can read **that has never booked or had an account here** (an alias such as `you+f11@…`), tick "Call me" and "Email me", follow-up by Call for **today**. "Prospect saved." (AT-3)
-19. [ ] Mia > Prospects: it shows call and email "yes (2027-01)" and the follow-up. (AT-3)
+19. [ ] Mia > Prospects: it shows call and email "yes (2027-01.2)" and the follow-up. (AT-3)
 20. [ ] Ada: add another person with no box ticked. No follow-up can be set. (AT-3)
 21. [ ] Ada: add the first person again with the same mobile: "Already in your prospects". (AT-4)
 22. [ ] Bo: add someone with the same mobile and a different email. Bo sees only "Prospect saved." (AT-4)

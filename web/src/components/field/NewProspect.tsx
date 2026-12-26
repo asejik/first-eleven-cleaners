@@ -70,6 +70,12 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
     followDate && !channel && 'Choose how to follow up, or clear the date.',
   ].filter(Boolean) as string[];
 
+  // The tick is for the number or email they gave: changing it afterwards needs a new tick
+  const editContact = (key: 'phone' | 'email', value: string) => {
+    (key === 'phone' ? setPhone : setEmail)(value);
+    setConsent((c) => ({ ...c, [key]: false }));
+  };
+
   const save = async (thenBook = false) => {
     if (!queue || problems.length || saving) return;
     setSaving(true);
@@ -86,6 +92,7 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
         zip: hasAddress ? zip5 : null,
         interest: interest || null,
         consent: { phone: consent.phone && Boolean(phoneE164), email: consent.email && Boolean(email.trim()) },
+        consent_version: CONSENT_VERSION,
         follow_up: followDate && channel ? { date: followDate, channel } : null,
         visit_client_id: start.visitClientId,
         source: 'door',
@@ -120,11 +127,11 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
       </label>
       <label className={styles.field}>
         Mobile
-        <input className={styles.input} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="off" maxLength={30} />
+        <input className={styles.input} value={phone} onChange={(e) => editContact('phone', e.target.value)} inputMode="tel" autoComplete="off" maxLength={30} />
       </label>
       <label className={styles.field}>
         Email
-        <input className={styles.input} value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" autoComplete="off" maxLength={255} />
+        <input className={styles.input} value={email} onChange={(e) => editContact('email', e.target.value)} inputMode="email" autoComplete="off" maxLength={255} />
       </label>
       <div className={styles.fields}>
         <label className={styles.field}>
@@ -153,7 +160,7 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
       </label>
 
       <fieldset className={styles.consent}>
-        <legend>Turn the phone to them, or read this out</legend>
+        <legend>Hand them the phone: they tick the boxes themselves</legend>
         <p className={styles.consentText}>{CONSENT_SENTENCE}</p>
         {CONSENT_CHANNELS.map((c) => {
           const reachable = c.key === 'phone' ? Boolean(phoneE164) : c.key === 'email' ? Boolean(email.trim()) && emailOk : false;

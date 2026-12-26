@@ -167,7 +167,7 @@ A follow-up can't be scheduled, and an open one doesn't show as due, if the pros
 | `channel` | varchar(10) | `phone`, `email`, `sms` |
 | `purpose` | varchar(20) | `marketing` (follow-ups and offers) |
 | `granted` | boolean | `false` records a withdrawal |
-| `wording_version` | varchar(20) | Which consent sentence was shown (the texts live in code) |
+| `wording_version` | varchar(20) | Which consent sentence was shown (the texts live in code); on a withdrawal, the version in use that day |
 | `method` | varchar(20) | `in_person`, `web_form`, `email_link`, `sms_keyword`, `staff` |
 | `captured_by` | uuid, nullable | The associate or staff member |
 | `created_at` | timestamptz | |
@@ -240,7 +240,7 @@ Four details beyond the tables above:
 Contacts are a name, role, phone, email and a consent link. An activity is a dated note: call, email, meeting or event. The existing `commercial_accounts` table belongs to the switched-off Business Portal and is not reused. A won commercial partnership can be linked to it later.
 
 ### Changes to existing tables (Milestone 2)
-- `order_payments.processing_fee` numeric(10,2), nullable, if Kabasa confirms card fees should be the real Square fee.
+- `order_payments.processing_fee` numeric(10,2), nullable, the real fee Square charges on each payment (confirmed 2026-12-26; their rate is 2.9% + 30 cents, for checking).
 
 ## API surface
 
