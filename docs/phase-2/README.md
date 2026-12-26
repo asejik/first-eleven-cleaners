@@ -17,6 +17,8 @@ These documents set the scope of Phase 2. Once First Eleven Cleaners approves th
 
 Each question below shows the proposed answer. A blank reply means the proposal stands.
 
+**Answered 2026-12-26:** all as proposed, with: consent wording approved with edits (7); field test January 5 to 9, 3 to 6 PM, two associates, the owner as sales manager (4, 9); eight Territory 1A neighbourhoods first, the others one at a time (3); 50 starter bags per associate to start (5); the real Square fee on each card payment in Milestone 2 (10).
+
 1. **Visit outcomes:** Not home, Not interested, Interested, Call back later, Booked now, Already a customer, Do not knock again. Anything to add or rename?
 2. **Mission 1,000:**
    - What counts toward the 1,000? Proposed: a customer's first delivered and paid order, from any source.
@@ -25,7 +27,7 @@ Each question below shows the proposed answer. A blank reply means the proposal 
 4. **Sales managers:** who are they, and should they see the commission each associate earns? Proposed: yes, read-only.
 5. **Starter bag:** what's in it, and what does each one cost? It's needed for the materials count and, in M2, the cost reports.
 6. **Associates seeing each other's prospects:** proposed no. They see "Do not knock" on blocked addresses, and a duplicate goes to the manager.
-7. **Consent wording:** please approve the wording in consent-and-privacy.md, or send your own.
+7. **Consent wording:** approved 2026-12-26 with two small edits; the wording is in consent-and-privacy.md.
 8. **Data retention:** prospects who never book are anonymised after 18 months without contact. OK?
 9. **Field test:** dates (proposed: the week after the build), which associates, and who acts as the sales manager.
 10. **Costs (M2):** which cost categories, and who enters them? Proposed categories: associate pay outside commission, printing and bags, van, ads, events, and other.

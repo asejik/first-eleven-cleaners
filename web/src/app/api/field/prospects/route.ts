@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
-import { CONSENT_VERSION, ProspectSchema, followUpChannels, type ProspectInput } from '@/lib/sales-prospects';
+import { ProspectSchema, followUpChannels, type ProspectInput } from '@/lib/sales-prospects';
 import { currentConsent, scheduleFollowUp, suppressedIds } from '@/lib/sales-contact';
 import { isUsableHomeKey, visitTime } from '@/lib/field-visits';
 import { getSalesSwitch } from '@/lib/sales-switch';
@@ -98,14 +98,15 @@ async function suppressed(supabase: Admin, phone: string | null, email: string |
 /**
  * The consent records for one save: one per channel the person can be reached on, ticked or not.
  * Added to the associate's own prospect, only the ticks: an unticked box on a second visit doesn't
- * withdraw consent given before (withdrawing is its own, explicit step).
+ * withdraw consent given before (withdrawing is its own, explicit step). The wording version is
+ * the one on the phone's screen: a prospect saved offline can arrive after the wording changed.
  */
 function consentRows(row: Saved, input: ProspectInput, phone: string | null, me: string) {
   const merged = Boolean(row.merged_at);
   return [phone ? { channel: 'phone' as const, granted: input.consent.phone } : null, input.email ? { channel: 'email' as const, granted: input.consent.email } : null]
     .filter((c): c is { channel: 'phone' | 'email'; granted: boolean } => c !== null)
     .filter((c) => !merged || c.granted)
-    .map((c) => ({ prospect_id: targetOf(row), channel: c.channel, granted: c.granted, purpose: 'marketing', wording_version: CONSENT_VERSION, method: 'in_person', captured_by: me }));
+    .map((c) => ({ prospect_id: targetOf(row), channel: c.channel, granted: c.granted, purpose: 'marketing', wording_version: input.consent_version, method: 'in_person', captured_by: me }));
 }
 
 /**

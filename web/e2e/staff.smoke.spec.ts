@@ -65,8 +65,16 @@ test.describe('Staff tools', () => {
     await page.getByLabel('Mobile').fill('214 555 0101');
     // Texts are shown but off until the registration covers marketing
     await expect(page.getByLabel('Text me offers')).toBeDisabled();
-    await page.getByLabel('Call me about First Eleven Cleaners').check();
+    await expect(page.getByText('at the number or email you gave us')).toBeVisible();
+    const callMe = page.getByLabel('Call me about First Eleven Cleaners');
+    await callMe.check();
+    // The tick is for the number they gave: a corrected number needs a new tick
+    await page.getByLabel('Mobile').fill('214 555 0102');
+    await expect(callMe).not.toBeChecked();
+    await callMe.check();
+    const sent = page.waitForRequest((r) => r.url().includes('/api/field/prospects') && r.method() === 'POST');
     await page.getByRole('button', { name: 'Save prospect' }).click();
+    expect((await sent).postDataJSON()).toMatchObject({ consent: { phone: true, email: false }, consent_version: '2027-01.2' });
     await expect(page.getByText('Maria Lopez: Prospect saved.')).toBeVisible({ timeout: 15_000 });
   });
 
