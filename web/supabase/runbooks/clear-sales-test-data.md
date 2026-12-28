@@ -78,26 +78,46 @@ end $$;
 
 ### Test plans and stock
 
-Plans and stock counts have no test mark. If all of them so far were only for testing, delete
-the ones from before a time you choose (Dallas time). Check the two counts first.
+Plans and stock counts have no test mark, so name the **test logins** to clear. Everyone else's
+plans and stock stay, so a real associate can be set up before the test. This shows who has any:
 
 ```sql
 -- plans-and-stock-preview
-select 'plans' as what, count(*) from sales_assignments where created_at < timestamptz '2027-01-01 00:00 America/Chicago'
-union all
-select 'stock movements', count(*) from material_issues where kind <> 'handed_out' and created_at < timestamptz '2027-01-01 00:00 America/Chicago';
+select c.full_name, c.email,
+       (select count(*) from sales_assignments a where a.associate_id = c.id) as plans,
+       (select count(*) from material_issues m where m.associate_id = c.id and m.kind <> 'handed_out') as stock_movements
+from customers c
+where exists (select 1 from sales_assignments a where a.associate_id = c.id)
+   or exists (select 1 from material_issues m where m.associate_id = c.id and m.kind <> 'handed_out')
+order by c.full_name;
 ```
+
+Put the test logins' emails in the list, never a real associate's. It stops, changing nothing,
+if an email isn't a staff login.
 
 ```sql
 -- plans-and-stock
 do $$
 declare
-  before_time timestamptz := timestamptz '2027-01-01 00:00 America/Chicago'; -- the same time as in the preview
+  test_logins text[] := array['ada@example.com', 'bo@example.com']; -- change these
+  ids uuid[]; missing text; n_plans int; n_stock int;
 begin
-  delete from sales_assignments where created_at < before_time;
-  delete from material_issues where kind <> 'handed_out' and created_at < before_time;
+  select string_agg(e, ', ') into missing from unnest(test_logins) e
+    where not exists (select 1 from customers c where lower(c.email) = lower(trim(e)) and c.role <> 'customer');
+  if missing is not null then
+    raise exception 'Nothing changed: no staff login with this email: %', missing;
+  end if;
+  select array_agg(c.id) into ids from customers c join unnest(test_logins) e on lower(c.email) = lower(trim(e));
+  delete from sales_assignments where associate_id = any(ids);
+  get diagnostics n_plans = row_count;
+  delete from material_issues where kind <> 'handed_out' and associate_id = any(ids);
+  get diagnostics n_stock = row_count;
+  raise notice 'Deleted % plans and % stock movements', n_plans, n_stock;
 end $$;
 ```
+
+Do this before removing the test logins from the staff list. Then run the preview again: only
+real associates are left.
 
 ## 3. Part B: after the real field test
 

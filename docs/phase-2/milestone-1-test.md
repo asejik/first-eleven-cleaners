@@ -30,12 +30,23 @@ You need:
 6. [ ] As Mia, try `/mission-control`, `/mission-control/intake` and `/staff/driver`: none opens. `/mission-control/sales` does. (AT-13)
 7. [ ] As Ada, try `/mission-control/sales`: it doesn't open. (AT-12)
 
+### Now set up Kabasa too (owner)
+
+Kabasa is the first real associate, with their own Gmail login. The clean-up in section 13 keeps this setup.
+
+- [ ] Fleet & Staff Roster: Kabasa's Gmail login says **Field Rep**. If not, edit it.
+- [ ] Reps list: add their code (1A, wave W1, their initials) and put the Gmail address in "Login email".
+- [ ] Settings > Sales Tools: tick them and save.
+- [ ] Sales Command Center > Materials: set the starter bag's cost to $1.92 and give Kabasa 50 bags.
+- [ ] Assignments: plan **January 5** for Kabasa: their code, territory 1A, one area, the targets, and "3 to 6 PM" in the note.
+- [ ] Ask Kabasa to save nobody in the field app until the clean-up is done: anything saved before it is deleted.
+
 ## 2. Plan the day (Mia)
 
 8. [ ] Neighbourhoods: add an area with a ZIP of its territory. A ZIP from another territory is refused.
 9. [ ] Assignments: plan **today** for Ada and Bo (code, area, targets, a note). Save, change a target, save again: still one row each.
 10. [ ] Plan tomorrow for Ada with "Copy from today". Leave Bo without a plan for tomorrow. (AT-14)
-11. [ ] Materials: give a cost to the starter bag, then give Ada 6 bags. Her stock shows 6.
+11. [ ] Materials: the starter bag's cost shows $1.92. Give Ada 6 bags. Her stock shows 6.
 
 ## 3. Visits (Ada, phone 1)
 
@@ -92,7 +103,7 @@ The 14-day limit of the link (AT-8) is proved by the automated tests. To see it 
 
 43. [ ] Associates: this week's doors and prospects match what you recorded. "Past days" shows today's plan. No order totals anywhere.
 44. [ ] Conversions: the booking from step 34 shows the prospect, Ada and Booked.
-45. [ ] Overview: try Today, This week and This month. "Needs you" lists Bo's missing plan for tomorrow and Ada's low stock. Each button opens the right tab.
+45. [ ] Overview: try Today, This week and This month. "Needs you" lists Bo's missing plan for tomorrow (and Kabasa's, unless tomorrow is January 5) and Ada's low stock. Each button opens the right tab.
 46. [ ] Pipeline: tap each stage. The list matches the number.
 47. [ ] Open Overview and Pipeline on a phone: nothing is cut off at the right.
 48. [ ] Ada > My earnings: her own rank and counts, and nobody else's name or figures.
@@ -130,8 +141,8 @@ AT-18 (all automated checks) is on each pull request.
 ## 13. Clean up, then the field test
 
 61. [ ] Cancel any test order still open, then clear the cancelled ones with `web/supabase/runbooks/clear-test-orders.md`. The refunded one from section 10 can't be cleared: it stays as a refunded order.
-62. [ ] `web/supabase/runbooks/clear-sales-test-data.md`: the preview, then **Part A**, then "Test plans and stock".
-63. [ ] Overview: no prospects or visits are left.
-64. [ ] Untick Ada and Bo in Settings > Sales Tools and deactivate the test logins and their codes. Add the real associates and manager.
+62. [ ] `web/supabase/runbooks/clear-sales-test-data.md`: the preview, then **Part A**, then "Test plans and stock" with only Ada's and Bo's emails.
+63. [ ] Overview: no prospects or visits are left. Kabasa still has 50 bags and the January 5 plan.
+64. [ ] Untick Ada and Bo in Settings > Sales Tools and deactivate the test logins (Mia too) and their codes. Keep Kabasa ticked. Add other associates as they're hired.
 65. [ ] Run the field test with real people (3 to 5 days, [deployment.md](deployment.md)).
 66. [ ] Afterwards, **Part B** of the same runbook: Sales Tools to **On**, the preview, then the block.
