@@ -17,7 +17,7 @@ These documents set the scope of Phase 2. Once First Eleven Cleaners approves th
 
 Each question below shows the proposed answer. A blank reply means the proposal stands.
 
-**Answered 2026-12-26:** all as proposed, with: consent wording approved with edits (7); field test January 5 to 9, 3 to 6 PM, two associates, the owner as sales manager (4, 9); eight Territory 1A neighbourhoods first, the others one at a time (3); 50 starter bags per associate to start (5); the real Square fee on each card payment in Milestone 2 (10).
+**Answered 2026-12-26:** all as proposed, with: consent wording approved with edits (7); field test January 5 to 9, 3 to 6 PM, the owner as sales manager and, until associates are hired, also the first associate with a separate login (4, 9; updated 2026-12-28); eight Territory 1A neighbourhoods first, the others one at a time (3); 50 starter bags per associate to start (5); the real Square fee on each card payment in Milestone 2 (10).
 
 1. **Visit outcomes:** Not home, Not interested, Interested, Call back later, Booked now, Already a customer, Do not knock again. Anything to add or rename?
 2. **Mission 1,000:**
