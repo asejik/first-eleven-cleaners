@@ -23,7 +23,7 @@ You need:
 ## 1. Switch and logins (laptop, owner)
 
 1. [ ] Mission Control > Fleet & Staff Roster: add Mia as Sales manager, and Ada and Bo as reps, each with an email you can read. Each gets a set-password link. Set the passwords.
-2. [ ] On the same tab, in the reps list: give Ada and Bo a code each and link it to their login.
+2. [ ] **Routine Members** tab > "Field reps" card at the bottom: add a code for Ada (`1A-W1-AD`) and for Bo (`1A-W1-BO`), type "Field rep" kept. Then type each one's email in their row's "Login email" box and click outside the box: that saves it ("… linked to …").
 3. [ ] Settings > Sales Tools is **Off**. As Ada, open `/rep`: only the earnings page. As Mia, sign in: "not found". (AT-17)
 4. [ ] Set it to **Field test**. Tick Mia and Ada, not Bo, and save. Ada sees the Today screen. Bo still sees only the earnings page. (AT-17)
 5. [ ] Tick Bo too and save. Bo now sees Today.
@@ -43,9 +43,9 @@ Kabasa is the first real associate, with their own Gmail login. The clean-up in 
 
 ## 2. Plan the day (Mia)
 
-8. [ ] Neighbourhoods: add an area with a ZIP of its territory. A ZIP from another territory is refused.
+8. [ ] Neighbourhoods: the real 1A areas are already there, so only try a wrong one: territory 1A, name "Test", ZIP `75093`, "Add area". It's refused: "Not in territory 1A: 75093."
 9. [ ] Assignments: plan **today** for Ada and Bo (code, area, targets, a note). Save, change a target, save again: still one row each.
-10. [ ] Plan tomorrow for Ada with "Copy from today". Leave Bo without a plan for tomorrow. (AT-14)
+10. [ ] "Next day", then "Copy from today": Ada and Bo are both planned. Click "Remove" on Bo's row, so Bo has no plan for tomorrow. (AT-14)
 11. [ ] Materials: the starter bag's cost shows $1.92. Give Ada 6 bags. Her stock shows 6.
 
 ## 3. Visits (Ada, phone 1)
@@ -61,7 +61,7 @@ Kabasa is the first real associate, with their own Gmail login. The clean-up in 
 
 18. [ ] Ada: record "Interested", then "Add them as a prospect". The address is carried over. Mobile `(214) 555-0101`, an email you can read **that has never booked or had an account here** (an alias such as `you+f11@…`), tick "Call me" and "Email me", follow-up by Call for **today**. "Prospect saved." (AT-3)
 19. [ ] Mia > Prospects: it shows call and email "yes (2027-01.2)" and the follow-up. (AT-3)
-20. [ ] Ada: add another person with no box ticked. No follow-up can be set. (AT-3)
+20. [ ] Ada: "New prospect" tab, another person with mobile `-0102`, **no address and no box ticked**. "By" says "No consent yet" and no follow-up can be set. (With an address, "Visit again" is still offered: a visit needs no consent.) (AT-3)
 21. [ ] Ada: add the first person again with the same mobile: "Already in your prospects". (AT-4)
 22. [ ] Bo: add someone with the same mobile and a different email. Bo sees only "Prospect saved." (AT-4)
 23. [ ] Bo: add someone with the phone or email of a customer account of yours: only "Already a First Eleven customer." (AT-4)
@@ -85,7 +85,7 @@ Kabasa is the first real associate, with their own Gmail login. The clean-up in 
 
 33. [ ] Ada: open the first prospect, "Book with them". Scan the QR code with phone 2. The form has their name, mobile, email and address, and the address bar shows no "lead". (AT-7)
 34. [ ] Replace the mobile with your own (one that hasn't booked before, or there's no $15 offer) but **keep the email**. Finish with your card. The price, hold and $15 offer are as on any booking. (AT-7)
-35. [ ] The prospect shows Booked, with no follow-ups open. The order in Mission Control has Ada's code. (AT-7)
+35. [ ] The prospect shows Booked, with no follow-ups open. Mia's Conversions tab shows the booking with Ada's name (the code isn't shown on the order's own screen). (AT-7)
 36. [ ] My QR: scan it. An empty form opens, with Ada's code on the last step. Don't book.
 37. [ ] Airplane mode on: add a prospect with "Save and book with them": Ada's own code is shown. Airplane mode off: theirs replaces it.
 
@@ -96,7 +96,7 @@ The 14-day limit of the link (AT-8) is proved by the automated tests. To see it 
 38. [ ] Prospects > "Possible duplicates": Bo's person from step 22 is there. Review shows both side by side.
 39. [ ] Merge and confirm. One is left, and it's gone from Bo's phone. (AT-4)
 40. [ ] Ada and Bo each add a person at one address, with different phones. Review > "Not a duplicate": both stay, no flag.
-41. [ ] Bo, in airplane mode (or with the browser offline): "Do not contact" on one of Bo's prospects. Mia passes that prospect to Ada. Bo back online: it becomes Do not contact.
+41. [ ] Bo, offline, taps "Do not contact" twice on the prospect passed to him in step 28 (passing needs an open follow-up). Mia > Follow-ups passes it back to Ada. Bo back online: it becomes Do not contact.
 42. [ ] Export CSV with a name in the search box: only the matches, and it opens in Excel. Export all: anyone marked Do not contact has no phone or email.
 
 ## 9. Reports (Mia, then the owner)
@@ -140,7 +140,7 @@ AT-18 (all automated checks) is on each pull request.
 
 ## 13. Clean up, then the field test
 
-61. [ ] Cancel any test order still open, then clear the cancelled ones with `web/supabase/runbooks/clear-test-orders.md`. The refunded one from section 10 can't be cleared: it stays as a refunded order.
+61. [ ] Cancel any test order still open, then clear the cancelled ones with `web/supabase/runbooks/clear-test-orders.md`, with your own test order numbers in its list. The refunded one from section 10 can't be cleared: it stays as a refunded order.
 62. [ ] `web/supabase/runbooks/clear-sales-test-data.md`: the preview, then **Part A**, then "Test plans and stock" with only Ada's and Bo's emails.
 63. [ ] Overview: no prospects or visits are left. Kabasa still has 50 bags and the January 5 plan.
 64. [ ] Untick Ada and Bo in Settings > Sales Tools and deactivate the test logins (Mia too) and their codes. Keep Kabasa ticked. Add other associates as they're hired.

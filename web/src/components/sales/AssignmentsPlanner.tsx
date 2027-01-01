@@ -47,6 +47,10 @@ export const shiftDay = (date: string, days: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+// Associate, Code, Territory, Area, Doors, Prospects, Bookings, Note, buttons. Blank = shares what's left.
+const COLUMN_WIDTHS = ['13%', '116px', '', '', '72px', '80px', '78px', '', '164px'];
+const fill = { width: '100%', boxSizing: 'border-box' } as const;
+
 const blank = (a: Associate): Draft => ({
   rep_code: a.codes[0]?.code ?? null,
   territory_id: a.codes[0]?.territory_id ?? '',
@@ -157,7 +161,11 @@ export function AssignmentsPlanner() {
         <p style={salesSmall}>No associates yet. Add staff with the Field Rep role and link their code in Mission Control.</p>
       ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '900px' }}>
+          {/* Fixed column widths: the whole row, Note and Save included, fits a 1,280px laptop without scrolling sideways */}
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '860px', tableLayout: 'fixed' }}>
+            <colgroup>
+              {COLUMN_WIDTHS.map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}
+            </colgroup>
             <thead>
               <tr>
                 {['Associate', 'Code', 'Territory', 'Area', 'Doors', 'Prospects', 'Bookings', 'Note', ''].map((h) => (
@@ -172,24 +180,24 @@ export function AssignmentsPlanner() {
                 const areas = data.neighbourhoods.filter((n) => n.territory_id === d.territory_id);
                 return (
                   <tr key={a.id}>
-                    <td style={salesCell}>
+                    <td style={{ ...salesCell, overflowWrap: 'anywhere' }}>
                       {a.name}
                       <p style={salesSmall}>{planned.has(a.id) ? 'Planned' : 'Not planned'}</p>
                     </td>
                     <td style={salesCell}>
-                      <select aria-label={`Code for ${a.name}`} style={salesInput} value={d.rep_code ?? ''} disabled={past} onChange={(e) => edit(a.id, { rep_code: e.target.value || null })}>
+                      <select aria-label={`Code for ${a.name}`} style={{ ...salesInput, ...fill }} value={d.rep_code ?? ''} disabled={past} onChange={(e) => edit(a.id, { rep_code: e.target.value || null })}>
                         <option value="">No code</option>
                         {a.codes.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
                       </select>
                     </td>
                     <td style={salesCell}>
-                      <select aria-label={`Territory for ${a.name}`} style={salesInput} value={d.territory_id} disabled={past} onChange={(e) => edit(a.id, { territory_id: e.target.value, neighbourhood_id: null })}>
+                      <select aria-label={`Territory for ${a.name}`} title={data.territories.find((t) => t.id === d.territory_id)?.name} style={{ ...salesInput, ...fill }} value={d.territory_id} disabled={past} onChange={(e) => edit(a.id, { territory_id: e.target.value, neighbourhood_id: null })}>
                         <option value="">Choose</option>
                         {data.territories.map((t) => <option key={t.id} value={t.id}>{t.id} {t.name}</option>)}
                       </select>
                     </td>
                     <td style={salesCell}>
-                      <select aria-label={`Area for ${a.name}`} style={salesInput} value={d.neighbourhood_id ?? ''} disabled={past || !d.territory_id} onChange={(e) => edit(a.id, { neighbourhood_id: e.target.value || null })}>
+                      <select aria-label={`Area for ${a.name}`} style={{ ...salesInput, ...fill }} value={d.neighbourhood_id ?? ''} disabled={past || !d.territory_id} onChange={(e) => edit(a.id, { neighbourhood_id: e.target.value || null })}>
                         <option value="">Whole territory</option>
                         {areas.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
                       </select>
@@ -202,7 +210,7 @@ export function AssignmentsPlanner() {
                           type="number"
                           min={0}
                           max={500}
-                          style={{ ...salesInput, width: '64px' }}
+                          style={{ ...salesInput, ...fill }}
                           value={d[k]}
                           disabled={past}
                           onChange={(e) => edit(a.id, { [k]: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })}
@@ -210,9 +218,9 @@ export function AssignmentsPlanner() {
                       </td>
                     ))}
                     <td style={salesCell}>
-                      <input aria-label={`Note for ${a.name}`} style={{ ...salesInput, width: '180px' }} maxLength={500} value={d.notes ?? ''} disabled={past} onChange={(e) => edit(a.id, { notes: e.target.value })} />
+                      <input aria-label={`Note for ${a.name}`} style={{ ...salesInput, ...fill }} maxLength={500} title={d.notes ?? ''} value={d.notes ?? ''} disabled={past} onChange={(e) => edit(a.id, { notes: e.target.value })} />
                     </td>
-                    <td style={{ ...salesCell, whiteSpace: 'nowrap' }}>
+                    <td style={{ ...salesCell, whiteSpace: 'nowrap', paddingRight: 0 }}>
                       {!past && (
                         <>
                           <Button size="sm" onClick={() => save(a.id)} disabled={busy === a.id || !d.territory_id}>Save</Button>{' '}
