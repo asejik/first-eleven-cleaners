@@ -1,3 +1,4 @@
+import { activeStaffOnly } from '@/lib/staff-active';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
     const until = texasDayStartUtc(addDaysToDate(today, FOLLOW_UP_WINDOW_DAYS + 1));
     const [{ rows, limited }, associates] = await Promise.all([
       openFollowUps(supabase, { until }),
-      supabase.from('customers').select('id, full_name').eq('role', 'rep').order('full_name'),
+      supabase.from('customers').select('id, full_name, auth_id').eq('role', 'rep').order('full_name'),
     ]);
     if (associates.error) throw associates.error;
     const ownerIds = [...new Set(rows.map((f) => f.owner_id).filter((id): id is string => Boolean(id)))];
@@ -48,7 +49,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       today,
       limited,
-      associates: (associates.data || []).map((a) => ({ id: a.id, name: a.full_name })),
+      // "Pass to" offers only staff who can still sign in
+      associates: (await activeStaffOnly(supabase, associates.data || [])).map((a) => ({ id: a.id, name: a.full_name })),
       followUps: rows.map((f) => ({
         id: f.id,
         due_at: f.due_at,

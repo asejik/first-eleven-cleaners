@@ -1,3 +1,4 @@
+import { activeStaffOnly } from '@/lib/staff-active';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { allRows } from '@/lib/supabase/all-rows';
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
     const supabase = createAdminClient();
     const [materials, staff, stock, territories, issues] = await Promise.all([
       supabase.from('sales_materials').select('id, name, unit_cost, active').order('name'),
-      supabase.from('customers').select('id, full_name').in('role', FIELD_ROLES).order('full_name'),
+      supabase.from('customers').select('id, full_name, auth_id').in('role', FIELD_ROLES).order('full_name'),
       supabase.from('material_stock').select('associate_id, material_id, given, handed_out, returned'),
       supabase.from('territories').select('id, name'),
       allRows<IssueRow>((from, to) =>
@@ -119,7 +120,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       ...shape,
       materials: materials.data || [],
-      associates: (staff.data || []).map((c) => ({ id: c.id, name: c.full_name })),
+      // Stock is given only to staff who can still sign in; what a deactivated person holds still shows below
+      associates: (await activeStaffOnly(supabase, staff.data || [])).map((c) => ({ id: c.id, name: c.full_name })),
       stock: (stock.data || [])
         .map((s) => ({ ...s, name: personName(s.associate_id), on_hand: onHand(s) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
