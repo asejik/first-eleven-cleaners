@@ -37,7 +37,7 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
   const [street, setStreet] = useState(start.street);
   const [unit, setUnit] = useState(start.unit);
   const [zip, setZip] = useState(start.zip);
-  const [interest, setInterest] = useState('');
+  const [interests, setInterests] = useState<string[]>([]);
   const [consent, setConsent] = useState({ phone: false, email: false });
   const [followDate, setFollowDate] = useState('');
   const [followChannel, setFollowChannel] = useState('');
@@ -90,7 +90,7 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
         street: hasAddress ? street.trim() : null,
         unit: hasAddress ? unit.trim() || null : null,
         zip: hasAddress ? zip5 : null,
-        interest: interest || null,
+        interest: interests.length ? interests : null,
         consent: { phone: consent.phone && Boolean(phoneE164), email: consent.email && Boolean(email.trim()) },
         consent_version: CONSENT_VERSION,
         follow_up: followDate && channel ? { date: followDate, channel } : null,
@@ -104,7 +104,7 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
     setName('');
     setPhone('');
     setEmail('');
-    setInterest('');
+    setInterests([]);
     setConsent({ phone: false, email: false });
     setFollowDate('');
     setFollowChannel('');
@@ -147,17 +147,19 @@ export function NewProspect({ queue, start, onDone, onBook }: { queue: FieldQueu
           <input className={styles.input} value={zip} onChange={(e) => setZip(e.target.value)} inputMode="numeric" autoComplete="off" maxLength={5} />
         </label>
       </div>
-      <label className={styles.field}>
-        Interested in
-        <select className={styles.input} value={interest} onChange={(e) => setInterest(e.target.value)}>
-          <option value="">Choose (optional)</option>
-          {PROSPECT_INTERESTS.map((i) => (
-            <option key={i.key} value={i.key}>
-              {i.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <fieldset className={styles.interests}>
+        <legend>Interested in (optional, tick all that apply)</legend>
+        {PROSPECT_INTERESTS.map((i) => (
+          <label key={i.key} className={styles.check}>
+            <input
+              type="checkbox"
+              checked={interests.includes(i.key)}
+              onChange={(e) => setInterests((list) => (e.target.checked ? [...list, i.key] : list.filter((k) => k !== i.key)))}
+            />
+            {i.label}
+          </label>
+        ))}
+      </fieldset>
 
       <fieldset className={styles.consent}>
         <legend>Hand them the phone: they tick the boxes themselves</legend>

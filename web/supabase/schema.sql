@@ -1642,7 +1642,7 @@ CREATE TABLE IF NOT EXISTS public.prospects (
   territory_id VARCHAR(10) REFERENCES public.territories(id) ON UPDATE CASCADE ON DELETE SET NULL,
   stage VARCHAR(20) NOT NULL DEFAULT 'new'
     CHECK (stage IN ('new', 'contacted', 'follow_up', 'booked', 'customer', 'not_interested', 'do_not_contact')),
-  interest VARCHAR(30),
+  interest VARCHAR(120), -- keys from PROSPECT_INTERESTS joined by commas
   source VARCHAR(20) NOT NULL DEFAULT 'door' CHECK (source IN ('door', 'event', 'partnership', 'referral')),
   owner_id UUID REFERENCES public.customers(id) ON DELETE SET NULL,
   rep_code VARCHAR(20) REFERENCES public.reps(code) ON UPDATE CASCADE,

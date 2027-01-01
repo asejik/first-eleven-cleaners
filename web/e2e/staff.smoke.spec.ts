@@ -145,6 +145,30 @@ test.describe('Staff tools', () => {
     await page.getByRole('button', { name: 'Interested', exact: true }).click({ timeout: 15_000 });
     await expect(page.getByText('Recorded: 1280 Elm St: Interested, starter bag')).toBeVisible();
     await expect(page.getByLabel('Handed out a starter bag')).not.toBeChecked();
+    // The street and ZIP are still there after leaving the tab, and the first outcomes need no scrolling
+    await page.getByRole('tab', { name: 'Today' }).click();
+    await page.getByRole('tab', { name: 'Record a visit' }).click();
+    await expect(page.getByLabel('House number and street')).toHaveValue('1280 Elm St');
+    await expect(page.getByLabel('ZIP')).toHaveValue('75093');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole('button', { name: 'Not home', exact: true })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Interested', exact: true })).toBeInViewport();
+  });
+
+  // "Sales" in the owner's menu and beside Mission Control's tabs, only while the sales tools are open
+  test('Mission Control: the Sales link shows while the sales tools are open', async ({ page, isMobile }) => {
+    let mode = 'off';
+    await page.route('**/api/mission-control/sales-switch', (route) => route.fulfill({ json: { mode, testers: [] } }));
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control');
+    await expect(page.getByRole('button', { name: /Growth/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: /Sales Command Center/ })).toHaveCount(0);
+    mode = 'field_test';
+    await page.reload();
+    const link = page.getByRole('link', { name: '🎯 Sales Command Center' });
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    await expect(link).toHaveAttribute('href', '/mission-control/sales');
+    if (!isMobile) await expect(page.getByRole('navigation').getByRole('link', { name: 'Sales', exact: true }).first()).toBeVisible();
   });
 
   // Book with them and My QR (AT-7): the code is drawn on the phone; offline, their own code shows

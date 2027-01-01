@@ -37,7 +37,7 @@ import { RepsPanel } from '@/components/mission-control/RepsPanel';
 import { RepPayoutsPanel } from '@/components/mission-control/RepPayoutsPanel';
 import { MessageTestsPanel } from '@/components/mission-control/MessageTestsPanel';
 import { OrderTwoPanel } from '@/components/mission-control/OrderTwoPanel';
-import { SalesLinkCard } from '@/components/mission-control/SalesLinkCard';
+import { SalesLinkCard, SalesTabLink } from '@/components/mission-control/SalesLinkCard';
 import { VanReportPanel } from '@/components/mission-control/VanReportPanel';
 import { CardReportPanel } from '@/components/mission-control/CardReportPanel';
 import { TierDownPanel } from '@/components/mission-control/TierDownPanel';
@@ -350,6 +350,7 @@ To send it out anyway, type the reason for the override (it is logged):`);
                     )}
                   </button>
                 ))}
+                <SalesTabLink />
               </div>
 
               {activeTab === 'today' && (

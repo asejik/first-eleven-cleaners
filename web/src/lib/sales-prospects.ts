@@ -31,6 +31,7 @@ export type ConsentChannel = (typeof CONSENT_CHANNELS)[number]['key'];
 
 export const PROSPECT_INTERESTS = [
   { key: 'dry_cleaning', label: 'Dry cleaning' },
+  { key: 'wash_fold', label: 'Wash & Fold' },
   { key: 'household', label: 'Household items (bedding, drapes)' },
   { key: 'alterations', label: 'Alterations' },
   { key: 'routine', label: 'A regular pickup (Routine)' },
@@ -58,7 +59,18 @@ export const PROSPECT_STAGES = [
   { key: 'do_not_contact', label: 'Do not contact' },
 ] as const;
 export const stageLabel = (key: string) => PROSPECT_STAGES.find((s) => s.key === key)?.label ?? key;
-export const interestLabel = (key: string | null | undefined) => PROSPECT_INTERESTS.find((i) => i.key === key)?.label ?? '';
+/**
+ * A prospect can be interested in several things (client 2027-01-01). They are kept in the one
+ * `prospects.interest` column as keys joined by commas, in the order of the list above.
+ */
+export const splitInterests = (value: string | null | undefined): string[] => {
+  const picked = new Set((value ?? '').split(',').map((k) => k.trim()));
+  return INTEREST_KEYS.filter((k) => picked.has(k));
+};
+export const joinInterests = (keys: string | readonly string[] | null | undefined): string | null =>
+  splitInterests(Array.isArray(keys) ? keys.join(',') : (keys as string | null | undefined)).join(',') || null;
+export const interestLabel = (value: string | null | undefined) =>
+  splitInterests(value).map((k) => PROSPECT_INTERESTS.find((i) => i.key === k)?.label).join(', ');
 
 const optionalText = (max: number) =>
   z
@@ -91,7 +103,12 @@ export const ProspectSchema = z
       .optional()
       .transform((v) => (v ? v : null))
       .refine((v) => v === null || /^\d{5}$/.test(v), 'zip'),
-    interest: z.enum(INTEREST_KEYS).nullable().optional(),
+    // One key (forms saved on a phone before 2027-01) or a list of them; kept as one comma-joined value
+    interest: z
+      .union([z.enum(INTEREST_KEYS), z.array(z.enum(INTEREST_KEYS)).max(INTEREST_KEYS.length)])
+      .nullable()
+      .optional()
+      .transform((v) => joinInterests(v)),
     consent: z.object({ phone: z.boolean(), email: z.boolean() }),
     /** The wording on the phone's screen. Only the first form (the draft wording) didn't send it. */
     consent_version: z.enum(CONSENT_VERSIONS).default('2027-01'),

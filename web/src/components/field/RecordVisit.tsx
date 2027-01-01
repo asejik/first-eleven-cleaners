@@ -12,18 +12,38 @@ import styles from './field.module.css';
  * Record a visit (docs/phase-2/screens.md, AT-2, AT-5): the address, then one tap for the
  * outcome ("Do not knock again" asks for a second tap). The visit goes into the weak-signal
  * queue, so it's kept on the phone until the server has it. The street and ZIP stay filled in
- * for the next door; the house number is the part that changes. After "Interested", "Call back
+ * for the next door, also after leaving this tab or reopening the app (client 2027-01-01); the
+ * house number is the part that changes. The outcome buttons sit right under the address, so
+ * there is no scrolling at the door: the note is folded away until it's wanted. After "Interested", "Call back
  * later" or "Booked now", the associate can add the person as a prospect, with the address and
  * the visit filled in. "Handed out a starter bag" goes with the visit (AT-6), so neither can be
  * sent without the other.
  */
 const PROSPECT_OUTCOMES: VisitOutcome[] = ['interested', 'callback', 'booked'];
 
+// The last door recorded on this phone: only the street and ZIP, no outcome and no person
+const LAST_DOOR_KEY = 'fe_field_last_door';
+function lastDoor(): { street: string; zip: string } {
+  try {
+    const saved = JSON.parse((typeof window !== 'undefined' && window.localStorage.getItem(LAST_DOOR_KEY)) || '{}');
+    return { street: typeof saved.street === 'string' ? saved.street.slice(0, 200) : '', zip: typeof saved.zip === 'string' ? saved.zip.slice(0, 5) : '' };
+  } catch {
+    return { street: '', zip: '' };
+  }
+}
+function keepLastDoor(street: string, zip: string) {
+  try {
+    window.localStorage.setItem(LAST_DOOR_KEY, JSON.stringify({ street, zip }));
+  } catch {
+    // Storage is full or switched off: the fields simply start empty next time
+  }
+}
+
 export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: FieldQueue | null; hasStarterBag: boolean; onProspect: (start: ProspectStart) => void }) {
   const coverage = useCoverage();
-  const [street, setStreetValue] = useState('');
+  const [street, setStreetValue] = useState(() => lastDoor().street);
   const [unit, setUnitValue] = useState('');
-  const [zip, setZipValue] = useState('');
+  const [zip, setZipValue] = useState(() => lastDoor().zip);
   const [notes, setNotes] = useState('');
   const [bag, setBag] = useState(false);
   const [confirmDnk, setConfirmDnk] = useState(false);
@@ -74,6 +94,7 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
     };
     setProspectStart(PROSPECT_OUTCOMES.includes(outcome) ? { visitClientId: item.client_id, street: street.trim(), unit: unit.trim(), zip: zip5 } : null);
     // Clear the door-specific fields at once: the associate is already walking to the next one
+    keepLastDoor(street.trim(), zip5);
     setUnitValue('');
     setNotes('');
     setBag(false);
@@ -115,16 +136,19 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
       )}
       {checking && <p className={styles.muted}>Checking this address…</p>}
       {unknown && <p className={styles.muted}>Couldn’t check the do-not-knock list (weak signal). Knock only if you’re sure.</p>}
-      <label className={styles.field}>
-        Notes (optional)
-        <textarea
-          className={`${styles.input} ${styles.textarea}`}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          maxLength={500}
-          placeholder="For the service only, e.g. gate code needed. Nothing personal or sensitive."
-        />
-      </label>
+      <details className={styles.visitNote} open={Boolean(notes)}>
+        <summary>Add a note first (optional)</summary>
+        <label className={styles.field}>
+          Notes
+          <textarea
+            className={`${styles.input} ${styles.textarea}`}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            maxLength={500}
+            placeholder="For the service only, e.g. gate code needed. Nothing personal or sensitive."
+          />
+        </label>
+      </details>
       {hasStarterBag && (
         <label className={styles.check}>
           <input type="checkbox" checked={bag} onChange={(e) => setBag(e.target.checked)} />

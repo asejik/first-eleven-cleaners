@@ -1,3 +1,4 @@
+import { activeStaffOnly } from '@/lib/staff-active';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
     const supabase = createAdminClient();
     const since = addDaysToDate(today, -KNOCKED_DAYS);
     const [associates, codes, assignments, neighbourhoods, territories, recent] = await Promise.all([
-      supabase.from('customers').select('id, full_name').eq('role', 'rep').order('full_name'),
+      supabase.from('customers').select('id, full_name, auth_id').eq('role', 'rep').order('full_name'),
       supabase.from('reps').select('code, territory_id, login_customer_id').eq('active', true).not('login_customer_id', 'is', null),
       supabase.from('sales_assignments').select(COLUMNS).eq('assignment_date', date),
       supabase.from('neighbourhoods').select('id, territory_id, name').eq('active', true).order('name'),
@@ -44,6 +45,10 @@ export async function GET(request: Request) {
     ]);
     for (const r of [associates, codes, assignments, neighbourhoods, territories, recent]) if (r.error) throw r.error;
 
+    // Deactivated staff keep their role until removed, but can't be planned
+    const planned = new Set((assignments.data || []).map((r) => r.associate_id));
+    const active = new Set((await activeStaffOnly(supabase, associates.data || [])).map((a) => a.id));
+    const listed = (associates.data || []).filter((a) => active.has(a.id) || planned.has(a.id));
     const knocked = await lastKnocked(recent.data || [], (id) => hasVisits(supabase, id));
 
     const codesByLogin = new Map<string, { code: string; territory_id: string }[]>();
@@ -56,7 +61,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       date,
       today,
-      associates: (associates.data || []).map((a) => ({ id: a.id, name: a.full_name, codes: codesByLogin.get(a.id) ?? [] })),
+      associates: listed.map((a) => ({ id: a.id, name: a.full_name, codes: codesByLogin.get(a.id) ?? [] })),
       assignments: assignments.data || [],
       neighbourhoods: neighbourhoods.data || [],
       territories: territories.data || [],
@@ -168,12 +173,12 @@ export async function POST(request: Request) {
     if (fErr) throw fErr;
     if (tErr) throw tErr;
     const [{ data: reps }, { data: codes }, { data: areas }] = await Promise.all([
-      supabase.from('customers').select('id').eq('role', 'rep'),
+      supabase.from('customers').select('id, auth_id').eq('role', 'rep'),
       supabase.from('reps').select('code, login_customer_id').eq('active', true),
       supabase.from('neighbourhoods').select('id, territory_id').eq('active', true),
     ]);
     // Copied rows follow today's rules: still an associate, their own active code, an active area
-    const isRep = new Set((reps || []).map((r) => r.id));
+    const isRep = new Set((await activeStaffOnly(supabase, reps || [])).map((r) => r.id));
     const codeOwner = new Map((codes || []).map((c) => [c.code, c.login_customer_id]));
     const areaTerritory = new Map((areas || []).map((a) => [a.id, a.territory_id]));
     const rows = copyPlan(from || [], parsed.data.to, new Set((to || []).map((r) => r.associate_id)))

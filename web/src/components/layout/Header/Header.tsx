@@ -12,6 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import type { UserRole } from '@/types';
 import styles from './Header.module.css';
 import { COMMERCIAL_PORTAL_ENABLED } from '@/lib/features';
+import { useSalesOpenForOwner } from '@/components/mission-control/SalesLinkCard';
 
 const emptySubscribe = () => () => {};
 
@@ -21,6 +22,8 @@ export function Header() {
   const { user, isAuthenticated, logout } = useAuth();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const isMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  // The owner's menu gets "Sales" while the sales tools are open (asked only for the owner)
+  const salesOpen = useSalesOpenForOwner(isAuthenticated && user?.role === 'admin');
 
   const handleLogout = async () => {
     // A field associate with visits still waiting to send is asked first (Phase 2, AT-11)
@@ -67,6 +70,7 @@ export function Header() {
       { href: ROUTES.missionControl, label: 'Mission Control', icon: Zap },
       { href: ROUTES.intake, label: 'Intake', icon: Scale },
       { href: ROUTES.staffDriver, label: 'Driver', icon: Truck },
+      ...(salesOpen ? [{ href: ROUTES.salesCommandCenter, label: 'Sales', icon: Target }] : []),
       ...(COMMERCIAL_PORTAL_ENABLED ? [{ href: ROUTES.portal, label: 'B2B Portal', icon: Building2 }] : []),
       { href: `${ROUTES.dashboard}?view=customer`, label: 'Customer Preview', icon: User },
     ];
