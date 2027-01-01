@@ -32,6 +32,78 @@ test.describe('Staff tools', () => {
     await expect(page.getByText(/No rep code is linked/)).toBeVisible();
   });
 
+  // Walk list: tap the address, then what happened; add a door; the list survives a lost signal
+  test('field app: the walk list records a visit in two taps', async ({ page }) => {
+    let fail = false;
+    await page.route('**/api/field/walk-list', (route) => {
+      if (fail) return route.abort();
+      return route.fulfill({
+        json: {
+          date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }),
+          areas: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              name: 'Addison',
+              territory_id: '1A',
+              zips: ['75001'],
+              doors: [
+                { id: 'd1', street: '1 Elm St', unit: null, zip: '75001', block: 1, kind: 'home', business_name: null, last: null, dnk: false },
+                { id: 'd2', street: '3 Elm St', unit: null, zip: '75001', block: 1, kind: 'business', business_name: 'Ace Dental', last: null, dnk: false },
+                { id: 'd3', street: '5 Elm St', unit: null, zip: '75001', block: 1, kind: 'home', business_name: null, last: { outcome: 'do_not_knock', date: '2027-01-01' }, dnk: true },
+                { id: 'd4', street: '9 Oak Ln', unit: null, zip: '75001', block: 2, kind: 'home', business_name: null, last: null, dnk: false },
+              ],
+            },
+          ],
+        },
+      });
+    });
+    await signInAs(page, 'admin');
+    await page.goto('/rep');
+    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible({ timeout: 30_000 });
+    await page.request.post('/api/field/visits', { data: {} });
+    await page.getByRole('tab', { name: 'Walk list' }).click();
+    await expect(page.getByRole('heading', { name: 'Walk list: Addison' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('4 doors, 3 still to do.')).toBeVisible();
+    await expect(page.getByLabel('Block')).toContainText('Block 1 (2 of 3 to do)');
+
+    // Two taps: the door, then the outcome
+    const sent = page.waitForRequest((r) => r.url().includes('/api/field/visits') && r.method() === 'POST' && Boolean(r.postDataJSON()?.street));
+    await page.getByRole('button', { name: /^3 Elm St/ }).click();
+    await page.getByRole('button', { name: 'Not home', exact: true }).click();
+    expect((await sent).postDataJSON()).toMatchObject({ street: '3 Elm St', zip: '75001', outcome: 'not_home' });
+    await expect(page.getByText('Recorded: 3 Elm St: Not home')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^3 Elm St.*Not home, today/ })).toBeVisible();
+    await expect(page.getByText('4 doors, 2 still to do.')).toBeVisible();
+
+    // A do-not-knock door can't be recorded
+    await page.getByRole('button', { name: /^5 Elm St/ }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Do not knock' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Not home', exact: true })).toHaveCount(0);
+
+    // Add a door: it joins this block and is sent with the area
+    await page.getByRole('button', { name: 'Add a door' }).click();
+    await expect(page.getByRole('heading', { name: 'Add a door to Block 1' })).toBeVisible();
+    await page.getByLabel('House number and street').fill('3 Elm Street');
+    await expect(page.getByText(/already on the list/)).toBeVisible();
+    await page.getByLabel('House number and street').fill('7 Elm St');
+    const added = page.waitForRequest((r) => r.url().includes('/api/field/visits') && r.method() === 'POST' && r.postDataJSON()?.street === '7 Elm St');
+    await page.getByRole('button', { name: 'Interested', exact: true }).click({ timeout: 15_000 });
+    expect((await added).postDataJSON()).toMatchObject({ zip: '75001', outcome: 'interested', door: { neighbourhood_id: '11111111-1111-4111-8111-111111111111', block: 1 } });
+    await expect(page.getByRole('button', { name: /^7 Elm St.*Interested, today/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add them as a prospect' })).toBeVisible();
+
+    // With no signal, the list loaded earlier today opens, still marked
+    fail = true;
+    await page.reload();
+    await page.getByRole('tab', { name: 'Walk list' }).click({ timeout: 30_000 });
+    await expect(page.getByText(/No signal: showing the list loaded earlier today/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: /^3 Elm St.*Not home, today/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^7 Elm St/ })).toBeVisible();
+    await page.getByLabel('Find a door').fill('oak');
+    await expect(page.getByRole('button', { name: /^9 Oak Ln/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^1 Elm St/ })).toHaveCount(0);
+  });
+
   // Weak signal (AT-9): offline, the visit waits on the phone; back online, it's sent
   test('field app: a visit recorded with no signal is sent when the signal returns', async ({ page, context }) => {
     await signInAs(page, 'admin');

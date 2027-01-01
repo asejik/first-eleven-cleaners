@@ -44,6 +44,7 @@ export function FieldToday({
   data,
   waitingItems,
   onRecord,
+  onWalk,
   onProspect,
   onFollowUps,
   onHandOut,
@@ -51,6 +52,7 @@ export function FieldToday({
   data: TodayData;
   waitingItems: QueueItem[];
   onRecord: () => void;
+  onWalk: () => void;
   onProspect: () => void;
   onFollowUps: () => void;
   onHandOut: () => void;
@@ -82,9 +84,20 @@ export function FieldToday({
         <Progress label="Bookings" done={data.progress.bookings} target={t.bookings} />
       </div>
       {waiting > 0 && <p className={styles.muted}>Plus {waiting} waiting to send.</p>}
-      <button type="button" className={styles.bigButton} onClick={onRecord}>
-        Record a visit
-      </button>
+      {a?.neighbourhood ? (
+        <>
+          <button type="button" className={styles.bigButton} onClick={onWalk}>
+            Open today’s walk list
+          </button>
+          <button type="button" className={styles.secondaryButton} onClick={onRecord}>
+            Record a visit by typing
+          </button>
+        </>
+      ) : (
+        <button type="button" className={styles.bigButton} onClick={onRecord}>
+          Record a visit
+        </button>
+      )}
       <button type="button" className={styles.secondaryButton} onClick={onProspect}>
         New prospect
       </button>
