@@ -200,6 +200,38 @@ test.describe('Staff tools', () => {
     await expect(page.getByRole('heading', { name: 'Neighbourhoods' })).toBeVisible();
   });
 
+  // The whole plan row, Note and Save included, fits a 1,280px laptop without scrolling sideways
+  test('Assignments: the plan table fits a laptop screen', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Laptop layout');
+    const territory = { id: '1A', name: 'Home Turf — Farmers Branch · Addison · Carrollton' };
+    const names = ['Ada', 'Bo', 'Idowu Itiola - Lead Sales Rep'];
+    await page.route('**/api/sales/assignments**', (route) =>
+      route.fulfill({
+        json: {
+          date: '2027-01-05', today: '2027-01-01',
+          associates: names.map((name, i) => ({ id: `a${i}`, name, codes: [{ code: `1A-W1-A${i}`, territory_id: '1A' }] })),
+          assignments: names.map((_, i) => ({
+            id: `s${i}`, associate_id: `a${i}`, rep_code: `1A-W1-A${i}`, territory_id: '1A', neighbourhood_id: 'n1',
+            target_doors: 40, target_prospects: 5, target_bookings: 1, notes: '3 to 6 PM',
+          })),
+          neighbourhoods: [{ id: 'n1', territory_id: '1A', name: 'Carrollton South' }],
+          territories: [territory],
+          lastKnocked: { neighbourhoods: {}, territories: {} },
+        },
+      }),
+    );
+    await signInAs(page, 'admin');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/mission-control/sales');
+    await page.getByRole('tab', { name: 'Assignments' }).click({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Plan for Tue, Jan 5' })).toBeVisible({ timeout: 30_000 });
+    const table = page.getByRole('table');
+    const fits = await table.evaluate((el) => el.parentElement!.scrollWidth <= el.parentElement!.clientWidth);
+    expect(fits).toBe(true);
+    await expect(page.getByRole('button', { name: 'Remove' }).last()).toBeInViewport();
+    await expect(page.getByLabel('Note for Ada')).toBeInViewport();
+  });
+
   // Mock mode has no prospects, so the two APIs are answered here
   test('Prospects: review a possible duplicate, merge it, and export the list', async ({ page }) => {
     const person = (id: string, name: string, over = {}) => ({
