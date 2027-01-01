@@ -45,6 +45,61 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Door lists (20270102_doors)
+      doors: {
+        Row: {
+          id: string;
+          territory_id: string;
+          neighbourhood_id: string;
+          block: number | null;
+          street: string;
+          unit: string | null;
+          zip: string;
+          door_key: string;
+          home_key: string;
+          kind: string;
+          business_name: string | null;
+          active: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          territory_id: string;
+          neighbourhood_id: string;
+          block?: number | null;
+          street: string;
+          unit?: string | null;
+          zip: string;
+          door_key: string;
+          home_key: string;
+          kind?: string;
+          business_name?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          territory_id?: string;
+          neighbourhood_id?: string;
+          block?: number | null;
+          street?: string;
+          unit?: string | null;
+          zip?: string;
+          door_key?: string;
+          home_key?: string;
+          kind?: string;
+          business_name?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       sales_assignments: {
         Row: {
           id: string;

@@ -256,6 +256,39 @@ test.describe('Staff tools', () => {
     await expect(page.getByLabel('Note for Ada')).toBeInViewport();
   });
 
+  // Door lists: paste rows, check them (nothing saved), then load the ones that pass
+  test('Neighbourhoods: check and load a pasted door list', async ({ page }) => {
+    await page.route('**/api/sales/neighbourhoods', (route) =>
+      route.fulfill({ json: { territories: [{ id: '1A', name: 'Home Turf' }], neighbourhoods: [{ id: 'n1', territory_id: '1A', name: 'Addison', zips: ['75001'], notes: null, active: true }] } })
+    );
+    let loaded = false;
+    const sent: { save: boolean; doors: { line: number; street: string; area: string }[] }[] = [];
+    await page.route('**/api/sales/doors', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { areas: loaded ? { n1: { doors: 1, blocks: 1 } } : {} } });
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (body.save) loaded = true;
+      return route.fulfill({ json: { saved: body.save, added: 1, updated: 0, refused: [{ line: 3, address: 'Elm St, 75001', reason: 'Needs a house number, a street and a 5-digit ZIP.' }] } });
+    });
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await page.getByRole('tab', { name: 'Neighbourhoods' }).click({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Load a door list' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Check the list' })).toBeDisabled();
+    await page.getByLabel('Territory of the door list').selectOption('1A');
+    await page.getByLabel('Door list rows').fill('Address,Unit,ZIP,Area,Block,Type,Business name\n1234 Elm St,,75001,Addison,1,home,\nElm St,,75001,Addison,1,home,');
+    await expect(page.getByText('2 rows, with a header row.')).toBeVisible();
+    await page.getByRole('button', { name: 'Check the list' }).click();
+    await expect(page.getByText('Ready to load: 1 new, 0 updated. 1 refused (not loaded):')).toBeVisible();
+    await expect(page.getByText('Needs a house number, a street and a 5-digit ZIP.')).toBeVisible();
+    expect(sent[0]).toMatchObject({ save: false, territory_id: '1A', doors: [{ line: 2, street: '1234 Elm St', area: 'Addison' }, { line: 3, street: 'Elm St' }] });
+    await page.getByRole('button', { name: 'Load 1 door' }).click();
+    await expect(page.getByText('Loaded: 1 new, 0 updated.')).toBeVisible();
+    expect(sent[1].save).toBe(true);
+    await expect(page.getByLabel('Door list rows')).toHaveValue('');
+    await expect(page.getByRole('cell', { name: '1 in 1 block' })).toBeVisible();
+  });
+
   // Mock mode has no prospects, so the two APIs are answered here
   test('Prospects: review a possible duplicate, merge it, and export the list', async ({ page }) => {
     const person = (id: string, name: string, over = {}) => ({
