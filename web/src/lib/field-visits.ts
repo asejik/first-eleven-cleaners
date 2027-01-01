@@ -16,6 +16,11 @@ export const VisitSchema = z.object({
   /** "Handed out a starter bag" was ticked: one bag comes off the associate's stock (AT-6) */
   starter_bag: z.boolean().optional(),
   recorded_at: z.string().datetime({ offset: true }).optional(),
+  /**
+   * "Add a door" on the walk list: the area and block this address joins, so the next person
+   * finds it on the list. Only kept when the area is the associate's own plan that day.
+   */
+  door: z.object({ neighbourhood_id: z.string().uuid(), block: z.number().int().min(1).max(9999).nullable() }).optional(),
   /** Who queued it on the phone: it must be the signed-in associate */
   owner_id: z.string().max(64).optional(),
 });

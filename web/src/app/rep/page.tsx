@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { FieldToday, type TodayData } from '@/components/field/FieldToday';
 import { RecordVisit } from '@/components/field/RecordVisit';
+import { WalkList } from '@/components/field/WalkList';
 import { NewProspect, type ProspectStart } from '@/components/field/NewProspect';
 import { QueueStatus } from '@/components/field/QueueStatus';
 import { FollowUps } from '@/components/field/FollowUps';
@@ -142,13 +143,14 @@ function RepDashboard({ thisWeekOnly = false }: { thisWeekOnly?: boolean }) {
 }
 
 /**
- * The field app (Phase 2, docs/phase-2/screens.md): Today, Record a visit, New prospect, Follow-ups, Prospects, Starter bag and My QR, plus the earnings
+ * The field app (Phase 2, docs/phase-2/screens.md): Today, Walk list, Record a visit, New prospect, Follow-ups, Prospects, Starter bag and My QR, plus the earnings
  * page that was here before. The field tabs show only when the sales switch is open to this
  * associate (/api/field/today answers); a driver with a card code, or anyone while the switch
  * is closed, sees the earnings page alone, as before.
  */
 const TABS = [
   { id: 'today', label: 'Today' },
+  { id: 'walk', label: 'Walk list' },
   { id: 'visit', label: 'Record a visit' },
   { id: 'prospect', label: 'New prospect' },
   { id: 'follow-ups', label: 'Follow-ups' },
@@ -251,7 +253,10 @@ function FieldApp() {
       ))}
       {booking && <BookWith key={booking.target.id ?? booking.target.clientId} target={booking.target} ownCode={today.data?.my_code ?? null} state={state} onBack={() => setBooking(null)} />}
       {!booking && tab === 'today' && today.data && (
-        <FieldToday data={today.data} waitingItems={state.items} onRecord={() => setTab('visit')} onProspect={() => openProspect(null)} onFollowUps={() => setTab('follow-ups')} onHandOut={() => openHandOut(null)} />
+        <FieldToday data={today.data} waitingItems={state.items} onRecord={() => setTab('visit')} onWalk={() => setTab('walk')} onProspect={() => openProspect(null)} onFollowUps={() => setTab('follow-ups')} onHandOut={() => openHandOut(null)} />
+      )}
+      {!booking && tab === 'walk' && user?.id && (
+        <WalkList queue={queue} state={state} userId={user.id} hasStarterBag={materials.some((m) => m.id === STARTER_BAG_ID)} onProspect={openProspect} onTyped={() => setTab('visit')} />
       )}
       {!booking && tab === 'visit' && <RecordVisit queue={queue} hasStarterBag={materials.some((m) => m.id === STARTER_BAG_ID)} onProspect={openProspect} />}
       {!booking && tab === 'prospect' && <NewProspect key={start.n} queue={queue} start={start} onDone={() => setTab('visit')} onBook={(p) => setBooking({ target: p })} />}

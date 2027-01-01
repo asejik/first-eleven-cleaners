@@ -5,8 +5,9 @@ import { VisitSchema, isUsableHomeKey, visitTime, type VisitInput } from '@/lib/
 import { saveHandOut } from '@/lib/material-store';
 import { STARTER_BAG_ID } from '@/lib/sales-materials';
 import { getSalesSwitch } from '@/lib/sales-switch';
-import { homeKey } from '@/lib/home-key';
+import { homeKeyOf } from '@/lib/walk-list';
 import { texasDate } from '@/lib/texas-time';
+import { checkDoors } from '@/lib/door-lists';
 import { apiError } from '@/lib/api-errors';
 
 /**
@@ -40,6 +41,25 @@ async function saveBag(supabase: Admin, input: VisitInput, visit: SavedVisit) {
   });
 }
 
+/**
+ * A door added at the door joins the area's list, by the same rules as a loaded list
+ * (lib/door-lists.ts). One that's already there is left as it is; one the rules refuse (a ZIP
+ * outside the area, say) is not added, and the visit is still saved.
+ */
+async function addDoor(supabase: Admin, input: VisitInput, territoryId: string | null, me: string) {
+  const { data: area, error } = await supabase.from('neighbourhoods').select('id, name, zips, active, territory_id').eq('id', input.door!.neighbourhood_id).maybeSingle();
+  if (error) throw error;
+  if (!area || area.territory_id !== territoryId) return;
+  const row = { line: 1, street: input.street, unit: input.unit ?? '', zip: input.zip, area: area.name, block: input.door!.block === null ? '' : String(input.door!.block), kind: '', business_name: '' };
+  const [door] = checkDoors([row], area.territory_id, new Set([input.zip]), [area]).ready;
+  if (!door) return;
+  const { error: saveErr } = await supabase.from('doors').upsert(
+    { territory_id: area.territory_id, neighbourhood_id: area.id, block: door.block, street: door.street, unit: door.unit, zip: door.zip, door_key: door.door_key, home_key: door.home_key, kind: door.kind, created_by: me },
+    { onConflict: 'door_key', ignoreDuplicates: true }
+  );
+  if (saveErr) throw saveErr;
+}
+
 async function alreadySaved(supabase: Admin, input: VisitInput, associateId: string) {
   const { data, error } = await supabase.from('sales_visits').select(SAVED_COLUMNS).eq('client_id', input.client_id).maybeSingle();
   if (error) throw error;
@@ -57,7 +77,7 @@ export async function POST(request: Request) {
     const parsed = VisitSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'Check the address, ZIP and outcome.' }, { status: 400 });
     const visit = parsed.data;
-    const key = homeKey(visit);
+    const key = homeKeyOf(visit);
     if (!isUsableHomeKey(key)) return NextResponse.json({ error: 'Add the house number and street.' }, { status: 400 });
     if (!isSalesDbConfigured()) return NextResponse.json({ saved: true, mock: true });
 
@@ -71,7 +91,7 @@ export async function POST(request: Request) {
     const recordedAt = visitTime(visit.recorded_at);
     const [{ data: zipRow }, { data: plans, error: planErr }, settings] = await Promise.all([
       supabase.from('territory_zips').select('territory_id').eq('zip', visit.zip).maybeSingle(),
-      supabase.from('sales_assignments').select('id, territory_id').eq('associate_id', me).eq('assignment_date', texasDate(recordedAt)),
+      supabase.from('sales_assignments').select('id, territory_id, neighbourhood_id').eq('associate_id', me).eq('assignment_date', texasDate(recordedAt)),
       getSalesSwitch(supabase),
     ]);
     if (planErr) throw planErr;
@@ -86,6 +106,9 @@ export async function POST(request: Request) {
         .insert({ kind: 'address', value: key, reason: 'do_not_knock', source: 'field_visit', created_by: me });
       if (supErr && supErr.code !== '23505') throw supErr;
     }
+
+    // "Add a door" on the walk list, before the visit for the same reason
+    if (visit.door && (plans || []).some((p) => p.neighbourhood_id === visit.door!.neighbourhood_id)) await addDoor(supabase, visit, territoryId, me);
 
     const { data: saved, error } = await supabase
       .from('sales_visits')
