@@ -17,6 +17,8 @@ export const AssignmentSchema = z.object({
   target_prospects: z.number().int().min(0).max(500),
   target_bookings: z.number().int().min(0).max(500),
   notes: z.string().trim().max(500).nullable().optional(),
+  /** The area's blocks planned that day (door lists); none is the whole area */
+  blocks: z.array(z.number().int().min(1).max(9999)).max(200).optional(),
 });
 export type AssignmentInput = z.infer<typeof AssignmentSchema>;
 
@@ -45,12 +47,13 @@ type PlanRow = {
   target_prospects: number;
   target_bookings: number;
   notes: string | null;
+  blocks?: number[] | null;
 };
 
 /** "Copy from today": the same areas and targets on another day, skipping associates already planned there. */
 export function copyPlan<T extends PlanRow>(from: T[], toDate: string, alreadyPlanned: Set<string>) {
   const seen = new Set<string>();
-  const rows: (PlanRow & { assignment_date: string })[] = [];
+  const rows: (Omit<PlanRow, 'blocks'> & { assignment_date: string; blocks: number[] })[] = [];
   for (const r of from) {
     if (alreadyPlanned.has(r.associate_id) || seen.has(r.associate_id)) continue;
     seen.add(r.associate_id);
@@ -64,6 +67,7 @@ export function copyPlan<T extends PlanRow>(from: T[], toDate: string, alreadyPl
       target_prospects: r.target_prospects,
       target_bookings: r.target_bookings,
       notes: r.notes,
+      blocks: r.blocks ?? [],
     });
   }
   return rows;

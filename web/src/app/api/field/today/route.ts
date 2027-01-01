@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     const [plans, visits, prospects, items, stock] = await Promise.all([
       supabase
         .from('sales_assignments')
-        .select('id, territory_id, neighbourhood_id, rep_code, target_doors, target_prospects, target_bookings, notes')
+        .select('id, territory_id, neighbourhood_id, rep_code, target_doors, target_prospects, target_bookings, notes, blocks')
         .eq('associate_id', me)
         .eq('assignment_date', date),
       supabase.from('sales_visits').select('outcome').eq('associate_id', me).gte('recorded_at', start).lt('recorded_at', end).limit(1000),
@@ -61,6 +61,7 @@ export async function GET(request: Request) {
             territory_id: plan.territory_id,
             territory: area.territory,
             neighbourhood: area.neighbourhood,
+            blocks: plan.blocks ?? [],
             area_notes: area.neighbourhoodNotes,
             rep_code: plan.rep_code,
             notes: plan.notes,

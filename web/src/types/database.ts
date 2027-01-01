@@ -114,6 +114,7 @@ export type Database = {
           notes: string | null;
           created_by: string | null;
           created_at: string;
+          blocks: number[];
         };
         Insert: {
           id?: string;
@@ -128,6 +129,7 @@ export type Database = {
           notes?: string | null;
           created_by?: string | null;
           created_at?: string;
+          blocks?: number[];
         };
         Update: {
           id?: string;
@@ -142,6 +144,7 @@ export type Database = {
           notes?: string | null;
           created_by?: string | null;
           created_at?: string;
+          blocks?: number[];
         };
         Relationships: [];
       };

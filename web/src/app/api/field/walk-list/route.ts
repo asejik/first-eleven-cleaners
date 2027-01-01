@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     const supabase = createAdminClient();
     const { data: plans, error: planErr } = await supabase
       .from('sales_assignments')
-      .select('neighbourhood_id')
+      .select('neighbourhood_id, blocks')
       .eq('associate_id', guard.caller.id)
       .eq('assignment_date', date)
       .not('neighbourhood_id', 'is', null);
@@ -59,7 +59,22 @@ export async function GET(request: Request) {
     ]);
     if (areas.error) throw areas.error;
 
-    const homeKeys = [...new Set(doors.map((d) => d.home_key))];
+    // An area planned by block shows only those blocks; planned without blocks, every door
+    const blocksOf = new Map<string, Set<number> | null>();
+    for (const p of plans || []) {
+      const id = p.neighbourhood_id as string;
+      const had = blocksOf.get(id);
+      if (!p.blocks || p.blocks.length === 0 || had === null) blocksOf.set(id, null);
+      else blocksOf.set(id, new Set([...(had ?? []), ...p.blocks]));
+    }
+    const planned = (d: { neighbourhood_id: string; block: number | null }) => {
+      const blocks = blocksOf.get(d.neighbourhood_id);
+      return !blocks || (d.block !== null && blocks.has(d.block));
+    };
+
+    const shown = doors.filter(planned);
+
+    const homeKeys = [...new Set(shown.map((d) => d.home_key))];
     const [visits, stopped] = await Promise.all([
       visitsAt(supabase, homeKeys),
       inChunks<{ value: string }>(homeKeys, (part) => supabase.from('contact_suppressions').select('value').eq('kind', 'address').in('value', part)),
@@ -72,8 +87,9 @@ export async function GET(request: Request) {
       name: area.name,
       territory_id: area.territory_id,
       zips: area.zips || [],
+      blocks: [...(blocksOf.get(area.id) ?? [])].sort((a, b) => a - b),
       doors: sortDoors(
-        doors
+        shown
           .filter((d) => d.neighbourhood_id === area.id)
           .map((d) => {
             const last = latest.get(doorKeyOf(d));

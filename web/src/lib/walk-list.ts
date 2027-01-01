@@ -27,6 +27,8 @@ export interface WalkArea {
   name: string;
   territory_id: string;
   zips: string[];
+  /** The blocks planned today; none means the whole area */
+  blocks?: number[];
   doors: WalkDoor[];
 }
 

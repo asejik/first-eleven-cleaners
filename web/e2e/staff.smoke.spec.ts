@@ -297,6 +297,67 @@ test.describe('Staff tools', () => {
   });
 
   // The whole plan row, Note and Save included, fits a 1,280px laptop without scrolling sideways
+  // Block assignments: blocks on the daily plan, and a week loaded by paste
+  test('Assignments: plan by block and load a week', async ({ page }) => {
+    const saved: Record<string, unknown>[] = [];
+    await page.route('**/api/sales/assignments**', (route) => {
+      if (route.request().method() === 'PUT') {
+        saved.push(route.request().postDataJSON());
+        return route.fulfill({ json: { assignment: {} } });
+      }
+      return route.fulfill({
+        json: {
+          date: '2027-01-05', today: '2027-01-01',
+          associates: [{ id: 'a1', name: 'Ada Obi', codes: [{ code: '1A-W1-AO', territory_id: '1A' }] }],
+          assignments: [{ id: 's1', associate_id: 'a1', rep_code: '1A-W1-AO', territory_id: '1A', neighbourhood_id: 'n1', target_doors: 40, target_prospects: 5, target_bookings: 1, notes: '', blocks: [1, 2, 3] }],
+          neighbourhoods: [{ id: 'n1', territory_id: '1A', name: 'Addison' }],
+          territories: [{ id: '1A', name: 'Home Turf' }],
+          lastKnocked: { neighbourhoods: {}, territories: {} },
+        },
+      });
+    });
+    const sent: { save: boolean; week_start: string; rows: Record<string, unknown>[] }[] = [];
+    await page.route('**/api/sales/assignments/week**', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { week: '2027-01-04', today: '2027-01-01', plans: [{ date: '2027-01-05', associate_id: 'a1', associate: 'Ada Obi', area: 'Addison', blocks: [1, 2, 3] }] } });
+      }
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      return route.fulfill({ json: { saved: body.save, added: 1, replaced: 0, refused: [{ line: 3, what: 'Tue, Zed, Addison', reason: 'No active associate called "Zed". Use their name as on the Assignments tab, or their rep code.' }] } });
+    });
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await page.getByRole('tab', { name: 'Assignments' }).click({ timeout: 30_000 });
+
+    // The day's blocks show as typed, and a change is saved as numbers
+    const blocks = page.getByLabel('Blocks for Ada Obi');
+    await expect(blocks).toHaveValue('1-3', { timeout: 30_000 });
+    await blocks.fill('2, 5-6');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ associate_id: 'a1', neighbourhood_id: 'n1', blocks: [2, 5, 6] });
+    expect(saved[0]).not.toHaveProperty('blocksText');
+
+    // The week at a glance
+    await expect(page.getByRole('heading', { name: 'Week of Mon, Jan 4' })).toBeVisible();
+    const week = page.getByRole('table', { name: 'The week’s plan' });
+    await expect(week.getByText('Blocks 1-3')).toBeVisible();
+    await expect(week.getByText('Not planned').first()).toBeVisible();
+
+    // Paste, check (nothing saved), then save
+    await expect(page.getByRole('button', { name: 'Check the plan' })).toBeDisabled();
+    await page.getByLabel('Week plan rows').fill('day,associate,area,blocks\nMon,Ada Obi,Addison,1-3\nTue,Zed,Addison,');
+    await expect(page.getByText('2 rows, with a header row.')).toBeVisible();
+    await page.getByRole('button', { name: 'Check the plan' }).click();
+    await expect(page.getByText('Ready to save: 1 new, 0 replaced. 1 refused (not saved):')).toBeVisible();
+    await expect(page.getByText(/No active associate called "Zed"/)).toBeVisible();
+    expect(sent[0]).toMatchObject({ save: false, week_start: '2027-01-04', rows: [{ line: 2, day: 'Mon', associate: 'Ada Obi', area: 'Addison', blocks: '1-3' }, { line: 3, associate: 'Zed' }] });
+    await page.getByRole('button', { name: 'Save 1 plan' }).click();
+    await expect(page.getByText('Saved: 1 new, 0 replaced.')).toBeVisible();
+    expect(sent[1].save).toBe(true);
+    await expect(page.getByLabel('Week plan rows')).toHaveValue('');
+  });
+
   test('Assignments: the plan table fits a laptop screen', async ({ page, isMobile }) => {
     test.skip(isMobile, 'Laptop layout');
     const territory = { id: '1A', name: 'Home Turf — Farmers Branch · Addison · Carrollton' };

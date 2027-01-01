@@ -8,6 +8,7 @@ import { VISIT_OUTCOMES, outcomeLabel, type VisitOutcome } from '@/lib/sales-vis
 import { countToDo, doorKeyOf, doorLabel, groupDoors, isToDo, localVisitFrom, searchDoors, withLocalVisits, type LocalVisit, type WalkDoor, type WalkList as WalkListData } from '@/lib/walk-list';
 import { formatDeliveryDate } from '@/lib/order-progress';
 import { texasDate } from '@/lib/texas-time';
+import { blocksLabel } from '@/lib/week-plan';
 import type { ProspectStart } from './NewProspect';
 import styles from './field.module.css';
 
@@ -213,7 +214,7 @@ export function WalkList({ queue, state, userId, hasStarterBag, onProspect, onTy
   const status = (d: WalkDoor) => (d.dnk ? 'Do not knock' : d.last ? `${outcomeLabel(d.last.outcome)}, ${d.last.date === today ? 'today' : formatDeliveryDate(d.last.date)}` : '');
   return (
     <section className={styles.card} aria-labelledby="walk-list">
-      <h2 id="walk-list">Walk list: {area.name}</h2>
+      <h2 id="walk-list">Walk list: {area.name}{area.blocks?.length ? `, ${blocksLabel(area.blocks)}` : ''}</h2>
       <p className={styles.muted}>
         {doors.length} door{doors.length === 1 ? '' : 's'}, {toDo} still to do.{list.data.offline ? ' No signal: showing the list loaded earlier today.' : ''}
       </p>

@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card } from '@/components/ui';
 import { useUIStore } from '@/stores/ui-store';
+import { formatBlocks, parseBlocks } from '@/lib/week-plan';
+import { WeekPlan } from './WeekPlan';
 
 /**
  * Tomorrow's plan (docs/phase-2/screens.md "Assignments", AT-14): one row per associate with the
@@ -24,6 +26,7 @@ interface Assignment {
   target_prospects: number;
   target_bookings: number;
   notes: string | null;
+  blocks?: number[] | null;
 }
 interface Plan {
   date: string;
@@ -34,7 +37,8 @@ interface Plan {
   territories: { id: string; name: string }[];
   lastKnocked: { neighbourhoods: Record<string, string>; territories: Record<string, string> };
 }
-type Draft = Omit<Assignment, 'id' | 'associate_id'>;
+/** `blocksText` is what's typed in the Blocks box ("1-3, 7") until it's saved */
+type Draft = Omit<Assignment, 'id' | 'associate_id'> & { blocksText?: string };
 
 export const salesCell = { padding: '8px', borderTop: '1px solid #1e293b', fontSize: '13px', color: '#e2e8f0', textAlign: 'left', verticalAlign: 'top' } as const;
 export const salesInput = { background: '#0b1220', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '6px', padding: '6px 8px', fontSize: '13px' } as const;
@@ -105,10 +109,15 @@ export function AssignmentsPlanner() {
   const past = data.date < data.today;
 
   const save = async (associateId: string) => {
-    const d = drafts[associateId];
+    const { blocksText, ...d } = drafts[associateId];
+    const blocks = d.neighbourhood_id ? parseBlocks(blocksText ?? formatBlocks(d.blocks)) : [];
+    if (!blocks) {
+      addToast({ type: 'error', title: 'Not saved', message: 'Blocks must be numbers from 1 to 9999, like "1-3, 7", or blank for the whole area.' });
+      return;
+    }
     setBusy(associateId);
     try {
-      await send('PUT', { ...d, associate_id: associateId, assignment_date: data.date, notes: d.notes || null });
+      await send('PUT', { ...d, blocks, associate_id: associateId, assignment_date: data.date, notes: d.notes || null });
       addToast({ type: 'success', title: 'Plan saved.' });
       await refresh(associateId);
     } catch (e) {
@@ -147,6 +156,7 @@ export function AssignmentsPlanner() {
   };
 
   return (
+    <>
     <Card variant="bordered" padding="lg" style={{ background: '#0d1527', borderColor: '#1e293b' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
         <h2 style={{ color: '#ffffff', fontSize: '18px', margin: 0, flex: '1 1 auto' }}>Plan for {dayLabel(data.date)}</h2>
@@ -191,16 +201,27 @@ export function AssignmentsPlanner() {
                       </select>
                     </td>
                     <td style={salesCell}>
-                      <select aria-label={`Territory for ${a.name}`} title={data.territories.find((t) => t.id === d.territory_id)?.name} style={{ ...salesInput, ...fill }} value={d.territory_id} disabled={past} onChange={(e) => edit(a.id, { territory_id: e.target.value, neighbourhood_id: null })}>
+                      <select aria-label={`Territory for ${a.name}`} title={data.territories.find((t) => t.id === d.territory_id)?.name} style={{ ...salesInput, ...fill }} value={d.territory_id} disabled={past} onChange={(e) => edit(a.id, { territory_id: e.target.value, neighbourhood_id: null, blocksText: '' })}>
                         <option value="">Choose</option>
                         {data.territories.map((t) => <option key={t.id} value={t.id}>{t.id} {t.name}</option>)}
                       </select>
                     </td>
                     <td style={salesCell}>
-                      <select aria-label={`Area for ${a.name}`} style={{ ...salesInput, ...fill }} value={d.neighbourhood_id ?? ''} disabled={past || !d.territory_id} onChange={(e) => edit(a.id, { neighbourhood_id: e.target.value || null })}>
+                      <select aria-label={`Area for ${a.name}`} style={{ ...salesInput, ...fill }} value={d.neighbourhood_id ?? ''} disabled={past || !d.territory_id} onChange={(e) => edit(a.id, { neighbourhood_id: e.target.value || null, blocksText: '' })}>
                         <option value="">Whole territory</option>
                         {areas.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
                       </select>
+                      {d.neighbourhood_id && (
+                        <input
+                          aria-label={`Blocks for ${a.name}`}
+                          style={{ ...salesInput, ...fill, marginTop: '4px' }}
+                          placeholder="Blocks, e.g. 1-3 (blank: all)"
+                          maxLength={120}
+                          value={d.blocksText ?? formatBlocks(d.blocks)}
+                          disabled={past}
+                          onChange={(e) => edit(a.id, { blocksText: e.target.value })}
+                        />
+                      )}
                       {d.territory_id && <p style={salesSmall}>{knocked(d)}</p>}
                     </td>
                     {(['target_doors', 'target_prospects', 'target_bookings'] as const).map((k) => (
@@ -236,5 +257,7 @@ export function AssignmentsPlanner() {
         </div>
       )}
     </Card>
+    <WeekPlan date={data.date} />
+    </>
   );
 }

@@ -1619,7 +1619,8 @@ CREATE TABLE IF NOT EXISTS public.sales_assignments (
   target_bookings INT NOT NULL DEFAULT 0 CHECK (target_bookings >= 0),
   notes TEXT,
   created_by VARCHAR(255),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  blocks INTEGER[] NOT NULL DEFAULT '{}' -- the area's blocks planned that day; empty: the whole area
 );
 -- One plan per associate, day and area (a blank area is the whole territory, counted once)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_assignments_day

@@ -4,6 +4,7 @@ import { formatDeliveryDate } from '@/lib/order-progress';
 import { STARTER_BAG_ID, waitingHandOuts } from '@/lib/sales-materials';
 import type { QueueItem } from '@/lib/field-queue';
 import type { FieldMaterial } from './HandOut';
+import { blocksLabel } from '@/lib/week-plan';
 import styles from './field.module.css';
 
 /** Today (docs/phase-2/screens.md, AT-1): the day's area, the manager's note, progress against targets. */
@@ -13,6 +14,7 @@ export interface TodayData {
     territory_id: string;
     territory: string | null;
     neighbourhood: string | null;
+    blocks?: number[];
     area_notes: string | null;
     rep_code: string | null;
     notes: string | null;
@@ -68,7 +70,7 @@ export function FieldToday({
       {a ? (
         <>
           <p className={styles.muted}>
-            {a.neighbourhood ? `${a.neighbourhood}, ` : 'Whole territory: '}
+            {a.neighbourhood ? `${a.neighbourhood}${a.blocks?.length ? ` ${blocksLabel(a.blocks)}` : ''}, ` : 'Whole territory: '}
             {a.territory}
             {a.rep_code ? ` · Your code ${a.rep_code}` : ''}
           </p>
