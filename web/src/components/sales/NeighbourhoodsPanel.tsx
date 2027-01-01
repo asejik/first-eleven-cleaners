@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card } from '@/components/ui';
 import { useUIStore } from '@/stores/ui-store';
 import { salesCell, salesInput, salesSmall } from './AssignmentsPlanner';
+import { DoorListImport } from './DoorListImport';
 
 /** Neighbourhoods: named areas inside a territory for the daily plan. Switched off, never deleted. */
 interface Area {
@@ -26,6 +27,15 @@ export function NeighbourhoodsPanel() {
     queryFn: async () => {
       const res = await fetch('/api/sales/neighbourhoods');
       if (!res.ok) throw new Error('Could not load the areas.');
+      return res.json();
+    },
+  });
+  // How many doors and blocks each area has (door lists)
+  const { data: doorCounts } = useQuery<{ areas: Record<string, { doors: number; blocks: number }> }>({
+    queryKey: ['sales', 'doors'],
+    queryFn: async () => {
+      const res = await fetch('/api/sales/doors');
+      if (!res.ok) throw new Error('Could not load the door counts.');
       return res.json();
     },
   });
@@ -56,6 +66,7 @@ export function NeighbourhoodsPanel() {
 
   if (isLoading || !data) return <p style={salesSmall}>Loading the areas…</p>;
   return (
+    <>
     <Card variant="bordered" padding="lg" style={{ background: '#0d1527', borderColor: '#1e293b' }}>
       <h2 style={{ color: '#ffffff', fontSize: '18px', margin: '0 0 4px' }}>Neighbourhoods</h2>
       <p style={{ ...salesSmall, marginBottom: '12px' }}>Areas inside a territory for the daily plan. Each ZIP must belong to the territory.</p>
@@ -75,7 +86,7 @@ export function NeighbourhoodsPanel() {
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
-              {['Territory', 'Area', 'ZIPs', 'Notes', ''].map((h) => (
+              {['Territory', 'Area', 'ZIPs', 'Doors', 'Notes', ''].map((h) => (
                 <th key={h} style={{ ...salesCell, borderTop: 'none', color: '#94a3b8', fontWeight: 600 }}>{h}</th>
               ))}
             </tr>
@@ -86,6 +97,9 @@ export function NeighbourhoodsPanel() {
                 <td style={salesCell}>{n.territory_id}</td>
                 <td style={salesCell}>{n.name}</td>
                 <td style={salesCell}>{n.zips.join(', ') || 'Any'}</td>
+                <td style={salesCell}>
+                  {doorCounts?.areas[n.id] ? `${doorCounts.areas[n.id].doors.toLocaleString('en-US')}${doorCounts.areas[n.id].blocks ? ` in ${doorCounts.areas[n.id].blocks} block${doorCounts.areas[n.id].blocks === 1 ? '' : 's'}` : ''}` : 'None'}
+                </td>
                 <td style={salesCell}>{n.notes}</td>
                 <td style={salesCell}>
                   <Button size="sm" variant="ghostLight" disabled={busy} onClick={() => send('PATCH', { id: n.id, active: !n.active }, n.active ? 'Area switched off.' : 'Area switched on.')}>
@@ -98,5 +112,7 @@ export function NeighbourhoodsPanel() {
         </table>
       )}
     </Card>
+    <DoorListImport territories={data.territories} />
+    </>
   );
 }
