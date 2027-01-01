@@ -15,13 +15,16 @@ export const isDeactivatedLogin = (u: { banned_until?: string | null; user_metad
 export async function activeStaffOnly<T extends { auth_id: string | null }>(supabase: AdminClient, rows: T[]): Promise<T[]> {
   if (rows.length === 0) return rows;
   try {
+    // Only these people's logins: staff lists are short, the list of every login is not
+    const ids = [...new Set(rows.map((r) => r.auth_id).filter((id): id is string => Boolean(id)))];
     const off = new Set<string>();
-    for (let page = 1; page <= 10; page++) {
-      const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-      if (error) throw error;
-      for (const u of data.users) if (isDeactivatedLogin(u)) off.add(u.id);
-      if (data.users.length < 1000) break;
-    }
+    await Promise.all(
+      ids.map(async (id) => {
+        const { data, error } = await supabase.auth.admin.getUserById(id);
+        if (error) throw error;
+        if (data.user && isDeactivatedLogin(data.user)) off.add(id);
+      })
+    );
     return rows.filter((r) => !r.auth_id || !off.has(r.auth_id));
   } catch (err) {
     reportError('staff-active', err, { details: 'Could not read which staff are deactivated: listing everyone' });

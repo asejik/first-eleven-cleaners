@@ -45,6 +45,7 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
   const [unit, setUnitValue] = useState('');
   const [zip, setZipValue] = useState(() => lastDoor().zip);
   const [notes, setNotes] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
   const [bag, setBag] = useState(false);
   const [confirmDnk, setConfirmDnk] = useState(false);
   const [last, setLast] = useState('');
@@ -97,6 +98,7 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
     keepLastDoor(street.trim(), zip5);
     setUnitValue('');
     setNotes('');
+    setNoteOpen(false);
     setBag(false);
     setConfirmDnk(false);
     setLast(`Recorded: ${item.label}`);
@@ -136,7 +138,7 @@ export function RecordVisit({ queue, hasStarterBag, onProspect }: { queue: Field
       )}
       {checking && <p className={styles.muted}>Checking this address…</p>}
       {unknown && <p className={styles.muted}>Couldn’t check the do-not-knock list (weak signal). Knock only if you’re sure.</p>}
-      <details className={styles.visitNote} open={Boolean(notes)}>
+      <details className={styles.visitNote} open={noteOpen} onToggle={(e) => setNoteOpen(e.currentTarget.open)}>
         <summary>Add a note first (optional)</summary>
         <label className={styles.field}>
           Notes

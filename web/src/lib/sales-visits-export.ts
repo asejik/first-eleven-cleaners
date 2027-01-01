@@ -50,7 +50,8 @@ export interface ExportArea {
 }
 
 export const VISIT_EXPORT_HEADER = ['Date', 'Time', 'Associate', 'Street', 'Unit', 'ZIP', 'Territory', 'Area', 'Outcome', 'Notes', 'Field test'];
-const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' });
+// A plain space before AM/PM (newer Node writes a narrow no-break one, which Excel reads as text)
+const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }).replace(/\s/g, ' ');
 
 /** The areas a visit's ZIP belongs to, in its own territory when it has one. */
 export function areasOfVisit(v: Pick<ExportVisit, 'zip' | 'territory_id'>, areas: readonly ExportArea[]): string {
@@ -97,7 +98,8 @@ export async function visitsCsv(supabase: Admin, filters: VisitExportFilters): P
       .gte('recorded_at', texasDayStartUtc(filters.from))
       .lt('recorded_at', texasDayStartUtc(addDaysToDate(filters.to, 1)));
     if (filters.associate) q = q.eq('associate_id', filters.associate);
-    if (area) q = q.in('zip', area.zips).eq('territory_id', area.territory_id);
+    // The same rule as the Area column: the ZIP is the area's, and the territory is the area's or not known
+    if (area) q = q.in('zip', area.zips).or(`territory_id.eq.${area.territory_id},territory_id.is.null`);
     return q.order('recorded_at').order('id').range(a, b);
   });
 

@@ -52,16 +52,15 @@ describe('Deactivated staff are left out of the lists where someone is chosen', 
     { id: 'kab', auth_id: 'a3' },
     { id: 'nologin', auth_id: null },
   ];
-  const client = (listUsers: unknown) => ({ auth: { admin: { listUsers } } }) as never;
-  it('keeps active staff and people without a login', async () => {
-    const listUsers = vi.fn().mockResolvedValue({
-      data: { users: [{ id: 'a1', banned_until: '2099-01-01T00:00:00Z' }, { id: 'a2', user_metadata: { is_active: false } }, { id: 'a3', user_metadata: { is_active: true } }] },
-      error: null,
-    });
-    expect((await activeStaffOnly(client(listUsers), rows)).map((r) => r.id)).toEqual(['kab', 'nologin']);
+  const logins: Record<string, object> = { a1: { banned_until: '2099-01-01T00:00:00Z' }, a2: { user_metadata: { is_active: false } }, a3: { user_metadata: { is_active: true } } };
+  const client = (getUserById: unknown) => ({ auth: { admin: { getUserById } } }) as never;
+  it('keeps active staff and people without a login, asking only about the people listed', async () => {
+    const getUserById = vi.fn(async (id: string) => ({ data: { user: { id, ...logins[id] } }, error: null }));
+    expect((await activeStaffOnly(client(getUserById), rows)).map((r) => r.id)).toEqual(['kab', 'nologin']);
+    expect(getUserById).toHaveBeenCalledTimes(3);
   });
   it('lists everyone if the logins can’t be read', async () => {
-    expect(await activeStaffOnly(client(vi.fn().mockResolvedValue({ data: { users: [] }, error: new Error('down') })), rows)).toHaveLength(4);
+    expect(await activeStaffOnly(client(vi.fn().mockResolvedValue({ data: { user: null }, error: new Error('down') })), rows)).toHaveLength(4);
     expect(await activeStaffOnly(client(undefined), rows)).toHaveLength(4);
   });
 });

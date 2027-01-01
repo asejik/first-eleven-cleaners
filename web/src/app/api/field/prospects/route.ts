@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FIELD_ROLES, isSalesDbConfigured, salesGuard } from '@/lib/sales-api';
-import { ProspectSchema, followUpChannels, type ProspectInput } from '@/lib/sales-prospects';
+import { ProspectSchema, followUpChannels, joinInterests, type ProspectInput } from '@/lib/sales-prospects';
 import { currentConsent, scheduleFollowUp, suppressedIds } from '@/lib/sales-contact';
 import { isUsableHomeKey, visitTime } from '@/lib/field-visits';
 import { getSalesSwitch } from '@/lib/sales-switch';
@@ -134,7 +134,9 @@ async function fillMerged(supabase: Admin, row: Saved, input: ProspectInput, pho
   if (!existing.phone && phone) fill.phone = phone;
   if (!existing.email && input.email) fill.email = input.email;
   if (!existing.street && input.street && key) Object.assign(fill, { street: input.street, unit: input.unit ?? null, zip: input.zip, home_key: key });
-  if (!existing.interest && input.interest) fill.interest = input.interest;
+  // What they're interested in adds up: a second entry can tick something new
+  const interests = joinInterests([existing.interest, input.interest].filter(Boolean).join(','));
+  if (interests !== (existing.interest ?? null)) fill.interest = interests;
   if (!Object.keys(fill).length) return;
   const { error: fillErr } = await supabase.from('prospects').update({ ...fill, updated_at: new Date().toISOString() }).eq('id', row.duplicate_of);
   if (fillErr) throw fillErr;
