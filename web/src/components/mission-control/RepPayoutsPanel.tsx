@@ -29,6 +29,8 @@ interface Row {
   cardConversions: number;
   chargebacks: number;
   deduction: number;
+  refunds: number;
+  refundDeduction: number;
   earned: number;
   adjustment: number;
   owedAfter: number;
@@ -155,7 +157,7 @@ export function RepPayoutsPanel() {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  {['Rep code', 'Type', 'Signups', 'Verified first orders', 'Starting XI', 'Card conversions', 'Chargebacks', 'Payout'].map((h) => (
+                  {['Rep code', 'Type', 'Signups', 'Verified first orders', 'Starting XI', 'Card conversions', 'Taken back', 'Payout'].map((h) => (
                     <th key={h} style={{ ...cell, borderTop: 'none', color: '#94a3b8', fontWeight: 600 }}>
                       {h}
                     </th>
@@ -174,12 +176,15 @@ export function RepPayoutsPanel() {
                     <td style={cell}>{r.kind === 'field' ? r.verified : '—'}</td>
                     <td style={cell}>{r.startingXi.length ? r.startingXi.map((n) => `#${n}`).join(' ') : r.kind === 'field' ? '0' : '—'}</td>
                     <td style={cell}>{r.kind === 'driver' ? r.cardConversions : '—'}</td>
-                    <td style={cell}>{r.chargebacks ? `${r.chargebacks} lost (${money(r.deduction)})` : '—'}</td>
+                    <td style={cell}>
+                      {r.chargebacks ? `${r.chargebacks} chargeback${r.chargebacks > 1 ? 's' : ''} lost${r.deduction > 0 ? ` (${money(r.deduction)})` : ''}` : r.refunds ? '' : '—'}
+                      {r.refunds > 0 && <div>{`${r.refunds} refunded later (${money(r.refundDeduction)})`}</div>}
+                    </td>
                     <td style={cell}>
                       {money(r.amount)}
                       {r.adjustment > 0 && (
                         <div style={small}>
-                          Earned {money(r.earned)}, chargeback adjustment −{money(r.adjustment)}
+                          Earned {money(r.earned)}, refund and chargeback adjustment −{money(r.adjustment)}
                           {r.forOtherCodes > 0 && ` (${money(r.forOtherCodes)} of it owed on ${r.otherCodes.join(', ')})`}
                         </div>
                       )}
@@ -219,7 +224,7 @@ export function RepPayoutsPanel() {
             )}
           </p>
           <p style={small}>
-            Verified means the card was charged, not just booked. An order fully refunded or charged back in the same week drops off; a chargeback lost in a later week takes its commission back. A payout never goes below $0: what can&apos;t be taken back that week comes off the rep&apos;s next commissions, from any of their codes. Once a rep has left, &ldquo;Written off&rdquo; clears what&apos;s left; it stays in the history and the spreadsheet. Starting XI is the first 11 verified first orders on a field rep&apos;s code in each territory.
+            Verified means the card was charged, not just booked. An order fully refunded or charged back in the same week drops off; a chargeback lost in a later week takes its commission back, and a first order refunded in full in a later week takes back the per-order commission (from the week of Jan 4, 2027; a Starting XI bonus is kept). A payout never goes below $0: what can&apos;t be taken back that week comes off the rep&apos;s next commissions, from any of their codes. Once a rep has left, &ldquo;Written off&rdquo; clears what&apos;s left; it stays in the history and the spreadsheet. Starting XI is the first 11 verified first orders on a field rep&apos;s code in each territory.
           </p>
         </div>
       )}

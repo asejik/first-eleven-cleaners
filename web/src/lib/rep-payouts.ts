@@ -28,6 +28,9 @@ import { csvCell } from '@/lib/csv';
  * active, the owner can write off what they still owe now (`rep_write_offs`, always in the
  * current week, so no paid week changes): it stops showing as "to recover" and stays in the
  * history and the CSV as "Written off".
+ * A first order refunded in full in a later week than it was paid (client 2027-01-03) takes back
+ * the per-order commission ($10; a driver's $5) the same way, from the payout week of
+ * `REFUND_TAKE_BACK_FROM` on, so no week already paid changes. A Starting XI bonus is kept.
  * Server only.
  */
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -118,10 +121,14 @@ export async function recordRepConversion(supabase: AdminClient, orderId: string
   }
 }
 
-/** The order was fully refunded: note when, so the report can drop it in its own week. */
+/**
+ * The order was fully refunded: note when, so the report can drop it in its own week, or take
+ * the commission back in a later one. A failed note is reported: without it nothing is taken back.
+ */
 export async function markRepConversionRefunded(supabase: AdminClient, orderId: string, now: Date = new Date()): Promise<void> {
   try {
-    await supabase.from('rep_conversions').update({ refunded_at: now.toISOString() }).eq('order_id', orderId).is('refunded_at', null);
+    const { error } = await supabase.from('rep_conversions').update({ refunded_at: now.toISOString() }).eq('order_id', orderId).is('refunded_at', null);
+    if (error) throw error;
   } catch (err) {
     reportError('rep-payouts', err, { details: `Order ${orderId}: refund not noted for the payout report` });
   }
@@ -153,7 +160,7 @@ export async function markRepConversionChargedBack(supabase: AdminClient, orderI
     if ((await personOf(supabase, code)).anyActive) return;
     const owed = await chargebackOwed(supabase, code, now);
     if (owed > 0) {
-      reportError(`rep-payouts/left/${code}`, `A chargeback was lost on ${code}, which is switched off: $${owed.toFixed(2)} of chargebacks can't be recovered from their commissions. Write it off, or switch the code back on to keep recovering it.`, { alert: true });
+      reportError(`rep-payouts/left/${code}`, `A chargeback was lost on ${code}, which is switched off: $${owed.toFixed(2)} of refunds and chargebacks can't be recovered from their commissions. Write it off, or switch the code back on to keep recovering it.`, { alert: true });
     }
   } catch (err) {
     reportError('rep-payouts', err, { alert: true, details: `Order ${orderId}: could not check whether ${code} is switched off with chargebacks owed` });
@@ -181,6 +188,21 @@ export function droppedOff(c: Pick<Conversion, 'captured_at' | 'refunded_at' | '
 /** Its chargeback was lost in a later week than it was paid: the commission comes off then. */
 export function chargedBackLater(c: Pick<Conversion, 'captured_at' | 'refunded_at' | 'charged_back_at'>): boolean {
   return Boolean(c.charged_back_at) && !droppedOff(c);
+}
+
+/** The first payout week (its Monday) in which a later full refund takes the commission back. */
+export const REFUND_TAKE_BACK_FROM = '2027-01-04';
+
+/**
+ * Refunded in full in a later week than it was paid: the per-order commission comes off then.
+ * Not for a refund made before this rule began, nor one made after its chargeback was already
+ * lost (the chargeback took the whole commission).
+ */
+export function refundedLater(c: Pick<Conversion, 'captured_at' | 'refunded_at' | 'charged_back_at'>): boolean {
+  if (!c.refunded_at || droppedOff(c)) return false;
+  const week = payoutWeekOf(c.refunded_at);
+  if (week < REFUND_TAKE_BACK_FROM) return false;
+  return !c.charged_back_at || payoutWeekOf(c.charged_back_at) >= week;
 }
 
 /** Starting XI: the first 11 field-rep conversions per territory that didn't drop off, numbered 1-11. */
@@ -211,11 +233,14 @@ export interface PayoutRow {
   /** Paid in an earlier week, chargeback lost this week: how many, and the commission they cost. */
   chargebacks: number;
   deduction: number;
-  /** This week's commission before any chargeback comes off */
+  /** Paid in an earlier week, refunded in full this week: how many, and the commission taken back. */
+  refunds: number;
+  refundDeduction: number;
+  /** This week's commission before any chargeback or refund comes off */
   earned: number;
   /** Chargebacks still to recover from earlier weeks */
   owedBefore: number;
-  /** The "Chargeback adjustment": taken off this week's commission (never more than it) */
+  /** The adjustment for chargebacks and later refunds: taken off this week's commission (never more than it) */
   adjustment: number;
   /** Still to recover after this week, carried to the next */
   owedAfter: number;
@@ -243,16 +268,25 @@ export interface PayoutReport {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** What a later full refund takes back: the per-order (or per-conversion) commission, never the Starting XI bonus. */
+const perOrder = (c: Conversion, rates: RepRates) => (c.rep_kind === 'driver' ? rates.driverPerOrder : rates.fieldPerOrder);
+
 /** What one conversion paid: per order (or per conversion), plus its Starting XI bonus. */
 function commissionFor(c: Conversion, xi: Map<string, number>, rates: RepRates): number {
   return c.rep_kind === 'driver' ? rates.driverPerOrder : rates.fieldPerOrder + (xi.has(c.id) ? rates.startingXiBonus : 0);
 }
 
+const emptyWeek = (): WeekFigures => ({ earned: 0, deduction: 0, refundDeduction: 0, verified: [], lost: [], refunded: [] });
+
 interface WeekFigures {
   earned: number;
+  /** Everything taken back this week: lost chargebacks and later refunds */
   deduction: number;
+  /** The part of `deduction` that is later refunds */
+  refundDeduction: number;
   verified: Conversion[];
   lost: Conversion[];
+  refunded: Conversion[];
 }
 
 /**
@@ -264,7 +298,7 @@ function weeksByRep(all: readonly Conversion[], xi: Map<string, number>, rates: 
   const at = (code: string, w: string): WeekFigures => {
     const weeks = byRep.get(code) ?? new Map<string, WeekFigures>();
     byRep.set(code, weeks);
-    const f = weeks.get(w) ?? { earned: 0, deduction: 0, verified: [], lost: [] };
+    const f = weeks.get(w) ?? emptyWeek();
     weeks.set(w, f);
     return f;
   };
@@ -276,11 +310,22 @@ function weeksByRep(all: readonly Conversion[], xi: Map<string, number>, rates: 
       f.earned += commissionFor(c, xi, rates);
       f.verified.push(c);
     }
+    const refunded = refundedLater(c);
+    if (refunded) {
+      const refundWeek = payoutWeekOf(c.refunded_at!);
+      if (refundWeek <= week) {
+        const f = at(c.rep_code, refundWeek);
+        f.deduction += perOrder(c, rates);
+        f.refundDeduction += perOrder(c, rates);
+        f.refunded.push(c);
+      }
+    }
     if (chargedBackLater(c)) {
       const lostWeek = payoutWeekOf(c.charged_back_at!);
       if (lostWeek <= week) {
         const f = at(c.rep_code, lostWeek);
-        f.deduction += commissionFor(c, xi, rates);
+        // What an earlier refund already took back isn't taken twice
+        f.deduction += commissionFor(c, xi, rates) - (refunded ? perOrder(c, rates) : 0);
         f.lost.push(c);
       }
     }
@@ -288,7 +333,6 @@ function weeksByRep(all: readonly Conversion[], xi: Map<string, number>, rates: 
   return byRep;
 }
 
-const emptyWeek = (): WeekFigures => ({ earned: 0, deduction: 0, verified: [], lost: [] });
 
 interface CodeWeek {
   f: WeekFigures;
@@ -431,7 +475,9 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
       startingXi: numbers,
       cardConversions: kind === 'driver' ? f.verified.length : 0,
       chargebacks: f.lost.length,
-      deduction: round2(f.deduction),
+      deduction: round2(f.deduction - f.refundDeduction),
+      refunds: f.refunded.length,
+      refundDeduction: round2(f.refundDeduction),
       earned: round2(f.earned),
       owedBefore,
       adjustment,
@@ -444,7 +490,7 @@ export async function buildPayoutReport(supabase: AdminClient, week: string): Pr
       writtenOff,
     };
   });
-  const shown = rows.filter((r) => r.signups || r.verified || r.cardConversions || r.chargebacks || r.owedBefore || r.owedAfter || r.writtenOff || r.adjustment);
+  const shown = rows.filter((r) => r.signups || r.verified || r.cardConversions || r.chargebacks || r.refunds || r.owedBefore || r.owedAfter || r.writtenOff || r.adjustment);
   return { week, weekEnd, rates, rows: shown, total: round2(shown.reduce((sum, r) => sum + r.amount, 0)) };
 }
 
@@ -486,8 +532,8 @@ export async function writeOffChargebacks(
 export function payoutReportCsv(report: PayoutReport): string {
   const head = [
     'Week', 'Rep code', 'Rep', 'Type', 'Signups', 'Verified first orders', 'Starting XI', 'Referral-card conversions',
-    'Chargebacks', 'Chargebacks lost ($)', 'Earned ($)', 'Chargeback adjustment ($)', 'Written off ($)', 'Still to recover ($)', 'Payout ($)',
-    'Same person as',
+    'Chargebacks', 'Chargebacks lost ($)', 'Earned ($)', 'Adjustment ($)', 'Written off ($)', 'Still to recover ($)', 'Payout ($)',
+    'Same person as', 'Refunds taken back', 'Refunds taken back ($)',
   ];
   const lines = report.rows.map((r) =>
     [
@@ -507,10 +553,12 @@ export function payoutReportCsv(report: PayoutReport): string {
       r.owedAfter.toFixed(2),
       r.amount.toFixed(2),
       r.otherCodes.join(' '),
+      r.refunds,
+      r.refundDeduction.toFixed(2),
     ]
       .map(csvCell)
       .join(',')
   );
-  lines.push(['', '', '', '', '', '', '', '', '', '', '', '', '', 'Total', report.total.toFixed(2), ''].map(csvCell).join(','));
+  lines.push(['', '', '', '', '', '', '', '', '', '', '', '', '', 'Total', report.total.toFixed(2), '', '', ''].map(csvCell).join(','));
   return [head.join(','), ...lines].join('\n') + '\n';
 }
