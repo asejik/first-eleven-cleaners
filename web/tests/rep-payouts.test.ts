@@ -115,6 +115,8 @@ vi.mock('@/lib/error-reporting', async (original) => ({
 import {
   payoutWeekOf,
   lastClosedWeek,
+  refundedLater,
+  REFUND_TAKE_BACK_FROM,
   recordRepConversion,
   markRepConversionRefunded,
   markRepConversionChargedBack,
@@ -251,7 +253,7 @@ describe('The weekly report', () => {
       expect.objectContaining({ code: '1D-W1-JM', kind: 'field', signups: 2, verified: 2, startingXi: [3, 4], amount: 70 }),
     ]);
     const csv = payoutReportCsv(report);
-    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Chargebacks lost ($),Earned ($),Chargeback adjustment ($),Written off ($),Still to recover ($),Payout ($),Same person as');
+    expect(csv.split('\n')[0]).toBe('Week,Rep code,Rep,Type,Signups,Verified first orders,Starting XI,Referral-card conversions,Chargebacks,Chargebacks lost ($),Earned ($),Adjustment ($),Written off ($),Still to recover ($),Payout ($),Same person as,Refunds taken back,Refunds taken back ($)');
     expect(csv).toContain('2026-10-12 to 2026-10-18,1D-W1-JM,Jamie M,Field rep,2,2,#3 #4,0,0,0.00,70.00,0.00,0.00,0.00,70.00,');
     expect(csv).toContain(',Total,80.00');
   });
@@ -425,7 +427,7 @@ describe('Chargeback carry-over: a rep who has left, and long histories', () => 
     db.rep_conversions = [conv('a', '2026-09-29T15:00:00.000Z')];
     await markRepConversionChargedBack(supabase, 'o-a', new Date('2026-10-21T15:00:00Z'));
     expect(db.rep_conversions[0].charged_back_at).toBe('2026-10-21T15:00:00.000Z');
-    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining("$5.00 of chargebacks can't be recovered"), { alert: true });
+    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining("$5.00 of refunds and chargebacks can't be recovered"), { alert: true });
   });
 
   it('no flag while the rep is still active: it comes off their next commissions instead', async () => {
@@ -532,7 +534,7 @@ describe('Chargebacks follow the person, and the owner can write them off (clien
     const report = await buildPayoutReport(supabase, '2026-10-19');
     expect(report.rows.find((r) => r.code === '1D-W1-JM')).toMatchObject({ owedBefore: 5, writtenOff: 5, owedAfter: 0, amount: 0 });
     const csv = payoutReportCsv(report);
-    expect(csv.split('\n')[0]).toContain('Chargeback adjustment ($),Written off ($),Still to recover ($),Payout ($),Same person as');
+    expect(csv.split('\n')[0]).toContain('Adjustment ($),Written off ($),Still to recover ($),Payout ($),Same person as');
     expect(csv).toContain('1D-W1-JM,Jamie M,Driver,0,0,0,0,0,0.00,0.00,0.00,5.00,0.00,0.00,1D-W1-JC');
     // Twice in the same week: refused; later weeks: nothing left, so it no longer shows
     expect(await writeOffChargebacks(supabase, '1D-W1-JM', 'owner', null, now)).toEqual({ ok: false, reason: 'nothing_owed' });
@@ -548,5 +550,105 @@ describe('Chargebacks follow the person, and the owner can write them off (clien
     expect(await row('2026-10-19', '1D-W1-JM')).toMatchObject({ writtenOff: 1, owedAfter: 4 });
     expect(await writeOffChargebacks(supabase, '1D-W1-JM', 'owner', null, new Date('2026-10-21T15:00:00Z'))).toEqual({ ok: false, reason: 'already' });
     expect(db.rep_write_offs).toHaveLength(1);
+  });
+});
+
+describe('A first order refunded in full in a later week (client 2027-01-03)', () => {
+  // "If a first order is refunded in full after the $10 was paid, take it off that associate's
+  // next commission payout, and show it as a line on My earnings so they can see why."
+  const conv = (id: string, captured: string, over: Record<string, unknown> = {}) => ({
+    id,
+    customer_id: `cust-${id}`,
+    order_id: `o-${id}`,
+    rep_code: '1D-W1-JM',
+    rep_kind: 'field',
+    territory_id: '1F',
+    captured_at: captured,
+    refunded_at: null,
+    charged_back_at: null,
+    ...over,
+  });
+  // Starting XI in 1F is already full, so an order here pays the $10 base only
+  const fullXi = Array.from({ length: 11 }, (_, i) => conv(`x${i}`, '2026-09-01T15:00:00.000Z', { rep_code: 'OTHER', customer_id: `xc${i}` }));
+  const week = async (w: string, code = '1D-W1-JM') => (await buildPayoutReport(supabase, w)).rows.find((r) => r.code === code);
+
+  beforeEach(() => {
+    db.customers = [];
+  });
+
+  it('starts with the payout week of Jan 4, 2027', () => {
+    expect(REFUND_TAKE_BACK_FROM).toBe('2027-01-04');
+    expect(payoutWeekOf(new Date('2027-01-04T15:00:00Z'))).toBe(REFUND_TAKE_BACK_FROM);
+  });
+
+  it('takes the $10 off the week of the refund, and shows it as its own figure', async () => {
+    db.rep_conversions = [
+      ...fullXi,
+      conv('a', '2027-01-05T15:00:00.000Z', { refunded_at: '2027-01-13T15:00:00.000Z' }),
+      conv('b', '2027-01-12T15:00:00.000Z'),
+      conv('c', '2027-01-14T15:00:00.000Z'),
+    ];
+    // The week it was paid keeps its $10
+    expect(await week('2027-01-04')).toMatchObject({ earned: 10, refunds: 0, adjustment: 0, amount: 10 });
+    // The week of the refund: $20 earned, $10 taken back
+    expect(await week('2027-01-11')).toMatchObject({ earned: 20, refunds: 1, refundDeduction: 10, chargebacks: 0, deduction: 0, adjustment: 10, owedAfter: 0, amount: 10 });
+  });
+
+  it('never pays below $0: with nothing earned that week it comes off the next commissions', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2027-01-05T15:00:00.000Z', { refunded_at: '2027-01-13T15:00:00.000Z' }), conv('b', '2027-01-19T15:00:00.000Z')];
+    expect(await week('2027-01-11')).toMatchObject({ earned: 0, refunds: 1, refundDeduction: 10, adjustment: 0, owedAfter: 10, amount: 0 });
+    expect(await week('2027-01-18')).toMatchObject({ earned: 10, refunds: 0, owedBefore: 10, adjustment: 10, owedAfter: 0, amount: 0 });
+  });
+
+  it('refunded in the same week it was paid, it simply drops off as before', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2027-01-05T15:00:00.000Z', { refunded_at: '2027-01-07T15:00:00.000Z' })];
+    expect(refundedLater(db.rep_conversions.at(-1) as never)).toBe(false);
+    expect(await week('2027-01-04')).toBeUndefined();
+  });
+
+  it('a refund made before the rule began changes no week already paid', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2026-12-08T15:00:00.000Z', { refunded_at: '2026-12-16T15:00:00.000Z' }), conv('b', '2026-12-17T15:00:00.000Z')];
+    expect(refundedLater(db.rep_conversions[11] as never)).toBe(false);
+    expect(await week('2026-12-14')).toMatchObject({ earned: 10, refunds: 0, adjustment: 0, amount: 10 });
+    expect(await week('2027-01-04')).toBeUndefined();
+  });
+
+  it('an order paid before the rule began, refunded after, is taken back', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2026-12-08T15:00:00.000Z', { refunded_at: '2027-01-06T15:00:00.000Z' })];
+    expect(await week('2026-12-07')).toMatchObject({ earned: 10, amount: 10 });
+    expect(await week('2027-01-04')).toMatchObject({ refunds: 1, refundDeduction: 10, owedAfter: 10, amount: 0 });
+  });
+
+  it('keeps a Starting XI bonus: only the $10 comes back', async () => {
+    // No one else in 1F: this order is Starting XI #1 and paid $35
+    db.rep_conversions = [conv('a', '2027-01-05T15:00:00.000Z', { refunded_at: '2027-01-13T15:00:00.000Z' })];
+    expect(await week('2027-01-04')).toMatchObject({ earned: 35, startingXi: [1] });
+    expect(await week('2027-01-11')).toMatchObject({ refunds: 1, refundDeduction: 10, owedAfter: 10 });
+  });
+
+  it('a driver loses their $5', async () => {
+    db.rep_conversions = [conv('a', '2027-01-05T15:00:00.000Z', { rep_code: '1D-W1-DR', rep_kind: 'driver', refunded_at: '2027-01-13T15:00:00.000Z' })];
+    expect(await week('2027-01-11', '1D-W1-DR')).toMatchObject({ refunds: 1, refundDeduction: 5, owedAfter: 5 });
+  });
+
+  it('refunded, then its chargeback lost later: the commission is taken back once in all', async () => {
+    db.rep_conversions = [conv('a', '2027-01-05T15:00:00.000Z', { refunded_at: '2027-01-13T15:00:00.000Z', charged_back_at: '2027-01-20T15:00:00.000Z' })];
+    // Paid $35 (Starting XI #1): $10 back for the refund, then the other $25 for the chargeback
+    expect(await week('2027-01-11')).toMatchObject({ refunds: 1, refundDeduction: 10, chargebacks: 0, owedAfter: 10 });
+    expect(await week('2027-01-18')).toMatchObject({ refunds: 0, chargebacks: 1, deduction: 25, owedBefore: 10, owedAfter: 35 });
+  });
+
+  it('refunded after its chargeback was already lost: nothing more comes off', async () => {
+    db.rep_conversions = [conv('a', '2027-01-05T15:00:00.000Z', { charged_back_at: '2027-01-13T15:00:00.000Z', refunded_at: '2027-01-20T15:00:00.000Z' })];
+    expect(await week('2027-01-11')).toMatchObject({ chargebacks: 1, deduction: 35, refunds: 0, owedAfter: 35 });
+    expect(await week('2027-01-18')).toMatchObject({ refunds: 0, refundDeduction: 0, owedBefore: 35, owedAfter: 35 });
+  });
+
+  it('the spreadsheet has the refunds taken back', async () => {
+    db.rep_conversions = [...fullXi, conv('a', '2027-01-05T15:00:00.000Z', { refunded_at: '2027-01-13T15:00:00.000Z' })];
+    const csv = payoutReportCsv(await buildPayoutReport(supabase, '2027-01-11'));
+    const [head, line] = csv.split('\n');
+    expect(head.endsWith('Same person as,Refunds taken back,Refunds taken back ($)')).toBe(true);
+    expect(line.endsWith(',1,10.00')).toBe(true);
   });
 });

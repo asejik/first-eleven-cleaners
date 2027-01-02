@@ -121,7 +121,7 @@ export async function POST(request: Request) {
         return 0;
       });
       if (owed > 0) {
-        reportError(`rep-payouts/left/${code}`, `${code} was switched off with $${owed.toFixed(2)} of chargebacks not recovered from their commissions. Write it off, or switch the code back on to keep recovering it.`, { alert: true });
+        reportError(`rep-payouts/left/${code}`, `${code} was switched off with $${owed.toFixed(2)} of refunds and chargebacks not recovered from their commissions. Write it off, or switch the code back on to keep recovering it.`, { alert: true });
       }
     }
     await recordAdminAction(supabase, {

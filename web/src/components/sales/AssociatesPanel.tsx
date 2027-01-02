@@ -99,7 +99,7 @@ export function AssociatesPanel() {
                       <td style={salesCell}>{conversionText(a)}</td>
                       <td style={salesCell}>
                         ${a.commission.toFixed(2)}
-                        {a.adjustment > 0 && <div style={salesSmall}>After ${a.adjustment.toFixed(2)} for chargebacks</div>}
+                        {a.adjustment > 0 && <div style={salesSmall}>After ${a.adjustment.toFixed(2)} for refunds and chargebacks</div>}
                         {a.owedAfter > 0 && <div style={salesSmall}>${a.owedAfter.toFixed(2)} still to recover</div>}
                       </td>
                       <td style={salesCell}>

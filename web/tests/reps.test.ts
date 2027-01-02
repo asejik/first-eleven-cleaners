@@ -166,7 +166,7 @@ describe('A rep switched off with chargebacks not recovered (client 2026-12-19)'
     const res = await reps({ action: 'set_active', code: '1D-W1-JM', active: false });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ success: true, chargebacksOwed: 15 });
-    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining('$15.00 of chargebacks not recovered'), { alert: true });
+    expect(alertSpy).toHaveBeenCalledWith('rep-payouts/left/1D-W1-JM', expect.stringContaining('$15.00 of refunds and chargebacks not recovered'), { alert: true });
     expect(db.admin_audit_logs?.[0]).toMatchObject({ action: 'rep.deactivate', details: { chargebacks_not_recovered: 15 } });
   });
 
