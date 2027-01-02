@@ -358,6 +358,50 @@ test.describe('Staff tools', () => {
     await expect(page.getByLabel('Week plan rows')).toHaveValue('');
   });
 
+  // Coverage (door lists part 4): counts per area, and per block on request
+  test('Coverage: doors knocked by area and block', async ({ page }) => {
+    const count = (doors: number, knocked: number, again: number, never: number, dnk: number, last: string | null) => ({ doors, knocked, again, never, dnk, last });
+    const asked: string[] = [];
+    await page.route('**/api/sales/coverage**', (route) => {
+      asked.push(new URL(route.request().url()).searchParams.get('territory') || '');
+      return route.fulfill({
+        json: {
+          today: '2027-01-06',
+          territory: '1A',
+          territories: [{ id: '1A', name: 'Home Turf', doors: 1600 }, { id: '1B', name: 'North', doors: 40 }],
+          total: count(1600, 400, 120, 1190, 10, '2027-01-05'),
+          areas: [
+            { id: 'n1', name: 'Addison', active: true, ...count(1000, 400, 120, 590, 10, '2027-01-05'), blocks: [{ block: 1, ...count(600, 400, 120, 190, 10, '2027-01-05') }, { block: null, ...count(400, 0, 0, 400, 0, null) }] },
+            { id: 'n2', name: 'Bent Tree', active: true, ...count(600, 0, 0, 600, 0, null), blocks: [] },
+          ],
+        },
+      });
+    });
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await page.getByRole('tab', { name: 'Coverage' }).click({ timeout: 30_000 });
+
+    await expect(page.getByText('400 of 1,600 doors knocked (25%). Still to knock: 1,310 (1,190 never visited, 120 due a second visit).')).toBeVisible({ timeout: 30_000 });
+    const table = page.getByRole('table', { name: 'Coverage by area' });
+    const addison = table.getByRole('row', { name: /^Addison/ });
+    await expect(addison).toContainText('1,000');
+    await expect(addison).toContainText('400 (40%)');
+    await expect(addison).toContainText('Tue, Jan 5');
+    await expect(table.getByRole('row', { name: /^Bent Tree/ })).toContainText('Never');
+    await expect(table.getByRole('row', { name: /^All areas/ })).toContainText('1,600');
+
+    // Blocks only on request, and only for an area that has them
+    await expect(table.getByText('Block 1')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show blocks: Bent Tree' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show blocks: Addison' }).click();
+    await expect(table.getByRole('row', { name: /^Block 1/ })).toContainText('400 (67%)');
+    await expect(table.getByRole('row', { name: /^No block/ })).toContainText('400');
+
+    // Another territory is asked for by its id
+    await page.getByLabel('Territory').selectOption('1B');
+    await expect.poll(() => asked.at(-1)).toBe('1B');
+  });
+
   test('Assignments: the plan table fits a laptop screen', async ({ page, isMobile }) => {
     test.skip(isMobile, 'Laptop layout');
     const territory = { id: '1A', name: 'Home Turf — Farmers Branch · Addison · Carrollton' };

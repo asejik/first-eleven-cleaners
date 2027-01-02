@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { AssignmentsPlanner } from './AssignmentsPlanner';
 import { AssociatesPanel } from './AssociatesPanel';
 import { ConversionsPanel } from './ConversionsPanel';
+import { CoveragePanel } from './CoveragePanel';
 import { MaterialsPanel } from './MaterialsPanel';
 import { NeighbourhoodsPanel } from './NeighbourhoodsPanel';
 import { ProspectsPanel } from './ProspectsPanel';
@@ -16,12 +17,13 @@ import { VisitsTodayPanel } from './VisitsTodayPanel';
 
 /**
  * The Sales Command Center (Phase 2, docs/phase-2/screens.md): the Overview first, then the
- * daily plan, the team's visits, prospects and pipeline, follow-ups, the reports and the stock.
+ * daily plan, the team's visits, door coverage, prospects and pipeline, follow-ups, the reports and the stock.
  */
 const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'plan', label: 'Assignments' },
   { id: 'visits', label: 'Visits' },
+  { id: 'coverage', label: 'Coverage' },
   { id: 'prospects', label: 'Prospects' },
   { id: 'pipeline', label: 'Pipeline' },
   { id: 'follow-ups', label: 'Follow-ups' },
@@ -91,6 +93,7 @@ function CommandCenter() {
         {tab === 'pipeline' && <PipelinePanel />}
         {tab === 'plan' && <AssignmentsPlanner />}
         {tab === 'visits' && <VisitsTodayPanel />}
+        {tab === 'coverage' && <CoveragePanel />}
         {tab === 'prospects' && <ProspectsPanel duplicatesFirst={duplicatesFirst} />}
         {tab === 'follow-ups' && <FollowUpsPanel />}
         {tab === 'associates' && <AssociatesPanel />}
