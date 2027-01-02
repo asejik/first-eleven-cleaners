@@ -22,22 +22,6 @@ export function useSalesOpenForOwner(enabled = true): boolean {
   return Boolean(data && data.mode !== 'off');
 }
 
-/** "Sales" beside Mission Control's tabs (client 2027-01-01): a link, since the Sales Command Center is its own page. */
-export function SalesTabLink() {
-  if (!useSalesOpenForOwner()) return null;
-  return (
-    <Link
-      href={ROUTES.salesCommandCenter}
-      style={{
-        border: '1px solid var(--color-gold)', color: 'var(--color-gold)', backgroundColor: 'rgba(255, 255, 255, 0.05)', padding: '8px 16px',
-        borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '6px',
-      }}
-    >
-      🎯 Sales Command Center
-    </Link>
-  );
-}
-
 /** The way into the Sales Command Center from the Growth tab. Nothing while the sales tools are off. */
 export function SalesLinkCard() {
   if (!useSalesOpenForOwner()) return null;

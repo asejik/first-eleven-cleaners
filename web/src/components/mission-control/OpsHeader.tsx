@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import { RefreshButton, ButtonLink } from '@/components/ui';
 import { ROUTES } from '@/lib/constants';
+import { useSalesOpenForOwner } from './SalesLinkCard';
 import styles from '@/app/mission-control/page.module.css';
 
 interface OpsHeaderProps {
@@ -8,6 +9,9 @@ interface OpsHeaderProps {
 }
 
 export function OpsHeader({ onRefresh }: OpsHeaderProps) {
+  // Client 2027-01-03: the Sales Command Center sits with the other stations. Shown only while
+  // the sales tools are open to the owner (off: the screen doesn't exist)
+  const salesOpen = useSalesOpenForOwner();
   return (
     <div className={styles.topBar}>
       <div className={styles.brandCol}>
@@ -39,6 +43,11 @@ export function OpsHeader({ onRefresh }: OpsHeaderProps) {
         <ButtonLink href={ROUTES.staffDriver} variant="outlineLight" size="sm">
           🚐 Driver Mobile App
         </ButtonLink>
+        {salesOpen && (
+          <ButtonLink href={ROUTES.salesCommandCenter} variant="outlineGold" size="sm">
+            Sales Command Center
+          </ButtonLink>
+        )}
         <ButtonLink href={`${ROUTES.dashboard}?view=customer`} variant="ghostLight" size="sm">
           Customer View
         </ButtonLink>

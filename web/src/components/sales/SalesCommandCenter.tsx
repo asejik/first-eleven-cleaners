@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Target } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { useAuth } from '@/hooks/useAuth';
 import { AssignmentsPlanner } from './AssignmentsPlanner';
@@ -57,11 +58,16 @@ function CommandCenter() {
     <main style={{ minHeight: '100vh', background: '#0b1220', padding: '32px 16px' }}>
       {/* minmax(0, …): a wide table scrolls inside its card instead of widening the page on a phone */}
       <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' }}>
-        <div>
-          <h1 style={{ color: '#ffffff', fontSize: '24px', fontWeight: 800, margin: 0 }}>Sales Command Center</h1>
-          <p style={{ color: '#94a3b8', fontSize: '13px', margin: '4px 0 0' }}>
-            {user?.full_name ? `Welcome, ${user.full_name.split(' ')[0]}.` : 'Welcome.'}
-          </p>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+          <div>
+            <p style={{ color: '#C9A14A', fontSize: '11px', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', margin: 0 }}>First Eleven Cleaners</p>
+            <h1 style={{ color: '#C9A14A', fontSize: '24px', fontWeight: 800, margin: '2px 0 0' }}>Sales Command Center</h1>
+            <p style={{ color: '#cbd5e1', fontSize: '13px', margin: '4px 0 0' }}>Mission 1,000 · Customer Acquisition &amp; Territory Growth</p>
+            <p style={{ color: '#94a3b8', fontSize: '13px', margin: '4px 0 0' }}>
+              {user?.full_name ? `Welcome, ${user.full_name.split(' ')[0]}.` : 'Welcome.'}
+            </p>
+          </div>
+          <Target aria-hidden="true" size={28} color="#C9A14A" style={{ flex: '0 0 auto', marginTop: '4px' }} />
         </div>
         <div role="tablist" aria-label="Sales Command Center" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {TABS.map((t) => (
@@ -77,9 +83,10 @@ function CommandCenter() {
               style={{
                 minHeight: '40px',
                 padding: '8px 16px',
-                borderRadius: '8px',
-                border: `1px solid ${tab === t.id ? '#C9A14A' : '#334155'}`,
-                background: tab === t.id ? '#C9A14A' : 'transparent',
+                borderRadius: '999px',
+                fontSize: '13px',
+                border: `1px solid ${tab === t.id ? '#C9A14A' : '#24304a'}`,
+                background: tab === t.id ? '#C9A14A' : '#131c2e',
                 color: tab === t.id ? '#0B1F3A' : '#e2e8f0',
                 fontWeight: 600,
                 cursor: 'pointer',

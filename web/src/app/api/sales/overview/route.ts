@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         period, ...periodDays(period, today), today, tomorrow: addDaysToDate(today, 1), mission: { count: 0, target: MISSION_TARGET },
         totals: { doors: 0, prospects: 0, bookings: 0, paid: 0, overdue: 0 }, associates: [],
-        stages: PROSPECT_STAGES.map((s) => ({ key: s.key, label: s.label, count: 0 })), needs: { duplicates: 0, overdue: 0, stock: [], unplanned: [] },
+        stages: PROSPECT_STAGES.map((s) => ({ key: s.key, label: s.label, count: 0 })), territories: [], needs: { duplicates: 0, overdue: 0, stock: [], unplanned: [] },
       });
     }
     return NextResponse.json(await loadOverview(createAdminClient(), period));

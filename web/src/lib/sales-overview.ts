@@ -1,7 +1,7 @@
 import type { createAdminClient } from '@/lib/supabase/admin';
 import { allRows } from '@/lib/supabase/all-rows';
 import { customerJourneys } from '@/lib/order-two-report';
-import { droppedOff, payoutWeekOf, type Conversion } from '@/lib/rep-payouts';
+import { STARTING_XI, droppedOff, payoutWeekOf, startingXi, type Conversion } from '@/lib/rep-payouts';
 import { openFollowUps } from '@/lib/sales-contact';
 import { STARTER_BAG_ID, onHand, stockFlag } from '@/lib/sales-materials';
 import { PROSPECT_STAGES } from '@/lib/sales-prospects';
@@ -52,6 +52,25 @@ async function stageCounts(supabase: Admin, tests: boolean) {
   return { stages: PROSPECT_STAGES.map((s) => ({ key: s.key, label: s.label, count: counted.filter((p) => p.stage === s.key).length })), leftOut: all.length - counted.length };
 }
 
+/**
+ * Each territory's Starting XI: how many of its first 11 verified first orders on a field code
+ * are in (the payout report's own numbering). A territory shows once it has an active field code
+ * or a first order; the fullest first.
+ */
+export function territoryProgress(
+  conversions: readonly Conversion[],
+  territories: readonly { id: string; name: string }[],
+  activeFieldTerritories: ReadonlySet<string>
+): { id: string; name: string; count: number; target: number }[] {
+  const counts = new Map<string, number>();
+  const numbered = startingXi(conversions);
+  for (const c of conversions) if (numbered.has(c.id) && c.territory_id) counts.set(c.territory_id, (counts.get(c.territory_id) ?? 0) + 1);
+  return territories
+    .filter((t) => counts.has(t.id) || activeFieldTerritories.has(t.id))
+    .map((t) => ({ id: t.id, name: t.name, count: counts.get(t.id) ?? 0, target: STARTING_XI }))
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+}
+
 export async function loadOverview(supabase: Admin, period: OverviewPeriod, now: Date = new Date()) {
   const today = texasDate(now);
   const tomorrow = addDaysToDate(today, 1);
@@ -67,7 +86,7 @@ export async function loadOverview(supabase: Admin, period: OverviewPeriod, now:
     doors = doors.eq('is_test', false);
     prospects = prospects.eq('is_test', false);
   }
-  const [mission, week, doorCount, prospectCount, paid, overdue, duplicates, items, stock, plans, reps, { stages }] = await Promise.all([
+  const [mission, week, doorCount, prospectCount, paid, overdue, duplicates, items, stock, plans, reps, { stages }, everyConversion, territories, fieldCodes] = await Promise.all([
     missionCount(supabase),
     teamWeek(supabase, payoutWeekOf(now)),
     doors,
@@ -85,8 +104,14 @@ export async function loadOverview(supabase: Admin, period: OverviewPeriod, now:
     allRows<{ associate_id: string }>((a, b) => supabase.from('sales_assignments').select('id, associate_id').eq('assignment_date', tomorrow).order('id').range(a, b)),
     loadReps(supabase),
     stageCounts(supabase, tests),
+    // Starting XI counts from the very first conversion, as the payout report does
+    allRows<Conversion>((a, b) =>
+      supabase.from('rep_conversions').select('id, customer_id, order_id, rep_code, rep_kind, territory_id, captured_at, refunded_at, charged_back_at').order('id').range(a, b)
+    ),
+    supabase.from('territories').select('id, name').order('id'),
+    supabase.from('reps').select('territory_id, kind, active').limit(5000),
   ]);
-  for (const r of [doorCount, prospectCount, duplicates, items]) if (r.error) throw r.error;
+  for (const r of [doorCount, prospectCount, duplicates, items, territories, fieldCodes]) if (r.error) throw r.error;
 
   const nameOf = new Map(week.lines.map((l) => [l.person, l.name]));
   const itemName = new Map((items.data ?? []).map((m) => [m.id, m.name]));
@@ -113,6 +138,11 @@ export async function loadOverview(supabase: Admin, period: OverviewPeriod, now:
     },
     associates: week.lines.filter((l) => week.team.has(l.person) || l.doors + l.prospects + l.bookings + l.paid > 0).map(({ person, name, doors: d, prospects: p, bookings, paid: pd, cardPaid }) => ({ person, name, doors: d, prospects: p, bookings, paid: pd - cardPaid })),
     stages,
+    territories: territoryProgress(
+      everyConversion,
+      territories.data ?? [],
+      new Set((fieldCodes.data ?? []).filter((r) => r.kind !== 'driver' && r.active !== false && r.territory_id).map((r) => r.territory_id as string))
+    ),
     needs: {
       duplicates: duplicates.count ?? 0,
       overdue: overdue.rows.length,
