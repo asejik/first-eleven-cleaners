@@ -98,7 +98,7 @@ describe('Plan rules', () => {
   it('copy from today skips anyone already planned and copies each associate once', () => {
     const base = { rep_code: null, territory_id: 'P1', neighbourhood_id: null, target_doors: 10, target_prospects: 1, target_bookings: 0, notes: null };
     const out = copyPlan([{ ...base, associate_id: 'a' }, { ...base, associate_id: 'a' }, { ...base, associate_id: 'b' }], '2027-01-05', new Set(['b']));
-    expect(out).toEqual([{ ...base, associate_id: 'a', assignment_date: '2027-01-05' }]);
+    expect(out).toEqual([{ ...base, associate_id: 'a', assignment_date: '2027-01-05', blocks: [] }]);
   });
 
   it('last knocked is the latest day with a visit, per area or whole territory', async () => {

@@ -8,6 +8,7 @@ import { addDaysToDate, texasDate } from '@/lib/texas-time';
 import { recordAdminAction } from '@/lib/audit-log';
 import { getClientIp } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api-errors';
+import { noDoorsInBlocks } from '@/lib/week-plan';
 
 /**
  * The daily plan (docs/phase-2/screens.md "Assignments", AT-14): one row per associate per
@@ -17,7 +18,7 @@ import { apiError } from '@/lib/api-errors';
 export const dynamic = 'force-dynamic';
 
 type Admin = ReturnType<typeof createAdminClient>;
-const COLUMNS = 'id, assignment_date, associate_id, rep_code, territory_id, neighbourhood_id, target_doors, target_prospects, target_bookings, notes';
+const COLUMNS = 'id, assignment_date, associate_id, rep_code, territory_id, neighbourhood_id, target_doors, target_prospects, target_bookings, notes, blocks';
 const KNOCKED_DAYS = 120;
 
 const Copy = z.object({ action: z.literal('copy'), from: z.string(), to: z.string() });
@@ -98,8 +99,23 @@ async function rowProblem(supabase: Admin, row: z.infer<typeof AssignmentSchema>
     if (!rep || !rep.active || rep.login_customer_id !== row.associate_id) return 'That code isn’t linked to this associate.';
   }
   if (row.neighbourhood_id) {
-    const { data: area } = await supabase.from('neighbourhoods').select('territory_id, active').eq('id', row.neighbourhood_id).maybeSingle();
+    const { data: area } = await supabase.from('neighbourhoods').select('name, territory_id, active').eq('id', row.neighbourhood_id).maybeSingle();
     if (!area || !area.active || area.territory_id !== row.territory_id) return 'Choose an area in that territory.';
+    // A block with no doors would give the associate an empty walk list
+    const blocks = [...new Set(row.blocks ?? [])];
+    if (blocks.length) {
+      const { data: doors, error } = await supabase.from('doors').select('block').eq('neighbourhood_id', row.neighbourhood_id).eq('active', true).in('block', blocks).limit(1000);
+      if (error) throw error;
+      const have = new Set((doors || []).map((d) => d.block));
+      // 1,000 rows may not reach every block: only a block none of them shows is looked up on its own
+      const missing: number[] = [];
+      for (const b of blocks.filter((x) => !have.has(x))) {
+        const { count, error: cErr } = await supabase.from('doors').select('id', { count: 'exact', head: true }).eq('neighbourhood_id', row.neighbourhood_id).eq('active', true).eq('block', b);
+        if (cErr) throw cErr;
+        if (!count) missing.push(b);
+      }
+      if (missing.length) return noDoorsInBlocks(area.name, missing.sort((a, b) => a - b));
+    }
   }
   return null;
 }
@@ -116,7 +132,8 @@ export async function PUT(request: Request) {
     const problem = await rowProblem(supabase, parsed.data);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
-    const row = { ...parsed.data, rep_code: parsed.data.rep_code || null, neighbourhood_id: parsed.data.neighbourhood_id || null, notes: parsed.data.notes || null };
+    // Blocks belong to an area: a whole-territory day has none
+    const row = { ...parsed.data, rep_code: parsed.data.rep_code || null, neighbourhood_id: parsed.data.neighbourhood_id || null, notes: parsed.data.notes || null, blocks: parsed.data.neighbourhood_id ? [...new Set(parsed.data.blocks ?? [])].sort((a, b) => a - b) : [] };
     const { data: existing, error: exErr } = await supabase
       .from('sales_assignments')
       .select('id')
