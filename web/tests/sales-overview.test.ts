@@ -54,6 +54,7 @@ beforeEach(() => {
     reps: [rep('1D-W1-AO', ADA), rep('1D-W1-BC', BO)], sales_materials: [{ id: BAG, name: 'Starter bag', active: true }],
   });
   for (const t of ['orders', 'prospects', 'sales_visits', 'rep_conversions', 'rep_write_offs', 'sales_assignments', 'follow_ups', 'consent_records', 'contact_suppressions', 'material_stock', 'order_events', 'routine_memberships']) db.tables[t] = [];
+  db.tables.territories = [{ id: 'P1', name: 'Plano One' }, { id: 'P2', name: 'Plano Two' }, { id: 'P3', name: 'Quiet' }];
 });
 afterEach(() => vi.useRealTimers());
 
@@ -193,6 +194,25 @@ it('only reads: nothing changes, even a follow-up that can never be used', async
   expect((await overview()).needs.overdue).toBe(0);
   await pipeline();
   expect(JSON.stringify(db.tables)).toBe(before);
+});
+
+it('shows each working territory with its Starting XI count, the fullest first', async () => {
+  const conv = (id: string, territory: string, over: Record<string, unknown> = {}) => ({ id, customer_id: `c-${id}`, order_id: `o-${id}`, rep_code: '1D-W1-AO', rep_kind: 'field', territory_id: territory, captured_at: '2026-11-03T15:00:00Z', refunded_at: null, charged_back_at: null, ...over });
+  db.tables.rep_conversions.push(
+    conv('a', 'P2'), conv('b', 'P2'), conv('c', 'P1'),
+    conv('d', 'P2', { refunded_at: '2026-11-04T15:00:00Z' }), // refunded the same week: dropped
+    conv('e', 'P2', { rep_kind: 'driver' }), // a driver's referral card is no Starting XI
+  );
+  // P1 has active field codes and one order; P2 has orders only; P3 has neither and is left out
+  expect((await overview()).territories).toEqual([
+    { id: 'P2', name: 'Plano Two', count: 2, target: 11 },
+    { id: 'P1', name: 'Plano One', count: 1, target: 11 },
+  ]);
+});
+
+it('never counts a territory past its eleven', async () => {
+  for (let i = 0; i < 14; i += 1) db.tables.rep_conversions.push({ id: `k${String(i).padStart(2, '0')}`, customer_id: `c${i}`, order_id: `o${i}`, rep_code: '1D-W1-AO', rep_kind: 'field', territory_id: 'P1', captured_at: `2026-11-${String(i + 1).padStart(2, '0')}T15:00:00Z`, refunded_at: null, charged_back_at: null });
+  expect((await overview()).territories).toEqual([{ id: 'P1', name: 'Plano One', count: 11, target: 11 }]);
 });
 
 it('returns no money, payment detail or customer', async () => {

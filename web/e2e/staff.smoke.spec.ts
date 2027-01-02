@@ -237,7 +237,7 @@ test.describe('Staff tools', () => {
     await expect(page.getByRole('link', { name: /Sales Command Center/ })).toHaveCount(0);
     mode = 'field_test';
     await page.reload();
-    const link = page.getByRole('link', { name: '🎯 Sales Command Center' });
+    const link = page.getByRole('link', { name: 'Sales Command Center', exact: true });
     await expect(link).toBeVisible({ timeout: 30_000 });
     await expect(link).toHaveAttribute('href', '/mission-control/sales');
     if (!isMobile) await expect(page.getByRole('navigation').getByRole('link', { name: 'Sales', exact: true }).first()).toBeVisible();
@@ -356,6 +356,42 @@ test.describe('Staff tools', () => {
     await expect(page.getByText('Saved: 1 new, 0 replaced.')).toBeVisible();
     expect(sent[1].save).toBe(true);
     await expect(page.getByLabel('Week plan rows')).toHaveValue('');
+  });
+
+  // The client's design (2027-01-03): figures as tiles, the pipeline as tiles, territory bars, a leaderboard
+  test('Sales Command Center: the Overview in the client\'s design', async ({ page }) => {
+    await page.route('**/api/sales/overview**', (route) =>
+      route.fulfill({
+        json: {
+          period: 'week', from: '2027-01-04', to: '2027-01-10', today: '2027-01-06', tomorrow: '2027-01-07',
+          mission: { count: 23, target: 1000 },
+          totals: { doors: 600, prospects: 75, bookings: 30, paid: 23, overdue: 2 },
+          associates: [
+            { person: 'b', name: 'Bo Chen', doors: 280, prospects: 35, bookings: 13, paid: 10 },
+            { person: 'a', name: 'Ada Obi', doors: 320, prospects: 40, bookings: 17, paid: 13 },
+          ],
+          stages: [{ key: 'new', label: 'New', count: 75 }, { key: 'follow_up', label: 'Follow-up', count: 25 }, { key: 'booked', label: 'Booked', count: 30 }],
+          territories: [{ id: '1A', name: 'Home Turf', count: 8, target: 11 }, { id: '1B', name: 'North Dallas', count: 0, target: 11 }],
+          needs: { duplicates: 0, overdue: 0, stock: [], unplanned: [] },
+        },
+      })
+    );
+    await signInAs(page, 'admin');
+    await page.goto('/mission-control/sales');
+    await expect(page.getByRole('heading', { name: 'Sales Command Center' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Mission 1,000 · Customer Acquisition & Territory Growth')).toBeVisible();
+    await expect(page.getByText('Doors approached')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('New paying customers')).toBeVisible();
+    await expect(page.getByText('Active field associates')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Live Customer Acquisition Pipeline' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Territory Acquisition Performance' })).toBeVisible();
+    await expect(page.getByRole('progressbar', { name: '1A Home Turf' })).toHaveAttribute('aria-valuenow', '8');
+    await expect(page.getByText('8/11')).toBeVisible();
+    // The leaderboard puts the most paid first, whatever order the server gave
+    const rows = page.getByRole('table', { name: 'Field sales leaderboard, this week' }).getByRole('row');
+    await expect(rows.nth(1)).toContainText('Ada Obi');
+    await expect(rows.nth(2)).toContainText('Bo Chen');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
   });
 
   // Coverage (door lists part 4): counts per area, and per block on request
@@ -544,7 +580,8 @@ test.describe('Staff tools', () => {
     await page.goto('/mission-control/sales');
     await expect(page.getByRole('progressbar', { name: 'Mission 1,000' })).toHaveAttribute('aria-valuenow', '214', { timeout: 30_000 });
     await expect(page.getByText('Ada Obi is low on Starter bag: 3 left')).toBeVisible();
-    await expect(page.getByText('New: 12 · Booked: 4')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Live Customer Acquisition Pipeline' })).toBeVisible();
+    await expect(page.getByText('12', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'This month' }).click();
     await expect(page.getByText('940', { exact: true })).toBeVisible();
     // Nothing is wider than the screen: a wide table scrolls inside its card
